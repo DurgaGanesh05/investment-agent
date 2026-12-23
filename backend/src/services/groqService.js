@@ -1,12 +1,170 @@
+import { diagnostic, diagnosticNow, diagnosticElapsed, diagnosticReason } from "../utils/diagnostics.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import Groq from "groq-sdk";
 import { env } from "../config/env.js";
 import { AppError } from "../utils/appError.js";
 import { extractFirstJsonObject } from "../utils/json.js";
+import { logger } from "../utils/logger.js";
+import { getDefaultGroqTpmLimiter, resetDefaultGroqTpmLimiter } from "./groqTpmLimiter.js";
+import { waitForSignal, delayWithSignal } from "../utils/requestDeadline.js";
 
 export const DEFAULT_TIMEOUT_MS = 12000;
 export const MAX_RETRIES = 2; // total attempts = 3
 export const INITIAL_RETRY_DELAY_MS = 500;
+
+// Conservative fallback token-estimation constants used when no local BPE
+// tokenizer dependency is installed. Observed compact JSON + prompt prose on
+// gpt-oss-120b averaged ~4.47 chars/token; 3.8 chars/token provides ~15%
+// conservative safety margin, and DEFAULT_GROQ_MAX_REQUEST_TOKENS (7,500)
+// leaves 500 tokens of headroom below an 8,000 TPM limit.
+export const CHARS_PER_TOKEN_CONSERVATIVE_ESTIMATE = 3.8;
+export const PER_MESSAGE_OVERHEAD_TOKENS = 8;
+export const DEFAULT_GROQ_TPM_LIMIT = 8000;
+export const DEFAULT_GROQ_MAX_REQUEST_TOKENS = 7500;
+export const DEFAULT_GROQ_COMPLETION_TOKENS = 1600;
+
+const hasMessageContent = (messages) =>
+  messages.some(
+    (msg) =>
+      msg &&
+      typeof msg === "object" &&
+      ((typeof msg.role === "string" && msg.role.length > 0) ||
+        (typeof msg.content === "string" && msg.content.length > 0))
+  );
+
+/**
+ * Deterministically estimates token count for an array of chat messages.
+ * Uses an injected local `tokenizer` if provided; otherwise applies the
+ * conservative character-based fallback estimator. Clearly distinguishes
+ * approximate fallback estimates (`isExact: false`) from exact counts.
+ */
+export const estimateMessagesTokens = (messages, { tokenizer = null } = {}) => {
+  const list = Array.isArray(messages) ? messages : [];
+  if (tokenizer !== null && tokenizer !== undefined) {
+    if (typeof tokenizer !== "function") {
+      throw new AppError("Groq token estimator must be a function.", 500, "INVALID_TOKENIZER_CONFIG");
+    }
+    const rawCount = tokenizer(list);
+    if (
+      typeof rawCount !== "number" ||
+      !Number.isFinite(rawCount) ||
+      !Number.isInteger(rawCount) ||
+      rawCount < 0
+    ) {
+      throw new AppError(
+        "Groq tokenizer returned an invalid token count.",
+        500,
+        "INVALID_TOKENIZER_OUTPUT"
+      );
+    }
+    if (rawCount === 0 && hasMessageContent(list)) {
+      throw new AppError(
+        "Groq tokenizer returned 0 tokens for non-empty message content.",
+        500,
+        "INVALID_TOKENIZER_OUTPUT"
+      );
+    }
+    return {
+      estimatedInputTokens: rawCount,
+      estimationMethod: "tokenizer",
+      isExact: true
+    };
+  }
+
+  let totalTokens = 0;
+  for (const msg of list) {
+    if (!msg || typeof msg !== "object") continue;
+    const roleText = typeof msg.role === "string" ? msg.role : "";
+    const contentText = typeof msg.content === "string" ? msg.content : "";
+    const charCount = roleText.length + contentText.length;
+    totalTokens += PER_MESSAGE_OVERHEAD_TOKENS + Math.ceil(charCount / CHARS_PER_TOKEN_CONSERVATIVE_ESTIMATE);
+  }
+
+  return {
+    estimatedInputTokens: totalTokens,
+    estimationMethod: "conservative_char_fallback",
+    isExact: false
+  };
+};
+
+const resolveValidatedMaxRequestTokens = (maxRequestTokens) => {
+  if (maxRequestTokens === undefined) {
+    return DEFAULT_GROQ_MAX_REQUEST_TOKENS;
+  }
+  if (
+    typeof maxRequestTokens !== "number" ||
+    !Number.isFinite(maxRequestTokens) ||
+    !Number.isInteger(maxRequestTokens) ||
+    maxRequestTokens <= 0 ||
+    maxRequestTokens > DEFAULT_GROQ_MAX_REQUEST_TOKENS
+  ) {
+    throw new AppError(
+      `Invalid Groq maxRequestTokens configuration: must be a positive integer <= ${DEFAULT_GROQ_MAX_REQUEST_TOKENS}.`,
+      500,
+      "INVALID_REQUEST_BUDGET_CONFIG"
+    );
+  }
+  return maxRequestTokens;
+};
+
+const resolveValidatedCompletionTokens = (maxCompletionTokens) => {
+  if (maxCompletionTokens === undefined) {
+    return DEFAULT_GROQ_COMPLETION_TOKENS;
+  }
+  if (
+    typeof maxCompletionTokens !== "number" ||
+    !Number.isFinite(maxCompletionTokens) ||
+    !Number.isInteger(maxCompletionTokens) ||
+    maxCompletionTokens <= 0
+  ) {
+    throw new AppError(
+      "Invalid Groq maxCompletionTokens configuration: must be a positive integer.",
+      500,
+      "INVALID_COMPLETION_BUDGET_CONFIG"
+    );
+  }
+  return maxCompletionTokens;
+};
+
+/**
+ * Preflight request-size guard for Groq chat completions.
+ * Accounts for all messages (system + user) plus `max_completion_tokens`.
+ * Rejects oversized requests locally before any upstream API call.
+ */
+export const validateGroqRequestBudget = ({
+  messages,
+  maxCompletionTokens = undefined,
+  maxRequestTokens = undefined,
+  tokenizer = null
+}) => {
+  const budget = resolveValidatedMaxRequestTokens(maxRequestTokens);
+  const reservedCompletion = resolveValidatedCompletionTokens(maxCompletionTokens);
+
+  const estimate = estimateMessagesTokens(messages, { tokenizer });
+  const totalEstimatedTokens = estimate.estimatedInputTokens + reservedCompletion;
+
+  if (totalEstimatedTokens > budget) {
+    const error = new AppError(
+      `AI research request exceeds the safe local token budget (${estimate.isExact ? "exact" : "estimated"} ${totalEstimatedTokens} tokens including ${reservedCompletion} completion reservation; limit ${budget}).`,
+      413,
+      "REQUEST_TOKEN_BUDGET_EXCEEDED"
+    );
+    error.estimatedTokens = totalEstimatedTokens;
+    error.estimatedInputTokens = estimate.estimatedInputTokens;
+    error.reservedCompletionTokens = reservedCompletion;
+    error.maxRequestTokens = budget;
+    error.estimationMethod = estimate.estimationMethod;
+    error.isExact = estimate.isExact;
+    throw error;
+  }
+
+  return {
+    ...estimate,
+    reservedCompletionTokens: reservedCompletion,
+    totalEstimatedTokens,
+    maxRequestTokens: budget
+  };
+};
 
 // Reasoning-effort values accepted by the current Groq SDK/API
 // (openai/gpt-oss-* supports 'low' | 'medium' | 'high'; 'medium' is the
@@ -17,6 +175,18 @@ const VALID_REASONING_EFFORTS = new Set(["none", "default", "low", "medium", "hi
 export const workflowStorage = new AsyncLocalStorage();
 
 let groqClientInstance = null;
+let activeTpmLimiter = null;
+
+export const getActiveGroqTpmLimiter = () => activeTpmLimiter ?? getDefaultGroqTpmLimiter();
+
+export const setGroqTpmLimiter = (limiter) => {
+  activeTpmLimiter = limiter;
+};
+
+export const resetGroqTpmLimiter = () => {
+  activeTpmLimiter = null;
+  resetDefaultGroqTpmLimiter();
+};
 
 export const getGroqClient = () => {
   if (!env.groqApiKey) {
@@ -44,23 +214,32 @@ export const setGroqClient = (client) => {
 
 export const resetGroqClient = () => {
   groqClientInstance = null;
+  resetGroqTpmLimiter();
 };
 
 export const isRetryableError = (error) => {
   if (!error) return false;
+  if (error.code === "GROQ_TPM_CAPACITY_EXCEEDED") return false;
 
   const status = error.status ?? error.statusCode;
   const name = error.name ?? "";
   const code = error.code ?? error.cause?.code ?? "";
 
-  // Explicit non-retryable HTTP client errors (400, 401, 403, 404, 422)
-  if (status === 400 || status === 401 || status === 403 || status === 404 || status === 422) {
+  // Explicit non-retryable HTTP client errors (400, 401, 403, 404, 413, 422, 429)
+  if (
+    status === 400 ||
+    status === 401 ||
+    status === 403 ||
+    status === 404 ||
+    status === 413 ||
+    status === 422 ||
+    status === 429
+  ) {
     return false;
   }
 
-  // 429 Rate Limit and 5xx Server Errors are retryable
+  // 5xx Server Errors are retryable
   if (typeof status === "number") {
-    if (status === 429) return true;
     if (status >= 500 && status <= 599) return true;
     return false;
   }
@@ -83,17 +262,17 @@ export const isRetryableError = (error) => {
   return false;
 };
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
 export const executeWithRetry = async (
   fn,
   maxRetries = MAX_RETRIES,
   delayMs = INITIAL_RETRY_DELAY_MS,
-  deadline = null
+  deadline = null,
+  requestDeadline = null
 ) => {
   let attempt = 0;
 
   while (attempt <= maxRetries) {
+    requestDeadline?.assertActive();
     if (deadline && Date.now() >= deadline) {
       throw new AppError("AI research request timed out. Please try again.", 504, "REQUEST_TIMEOUT");
     }
@@ -120,9 +299,30 @@ export const executeWithRetry = async (
         throw new AppError("AI research request timed out. Please try again.", 504, "REQUEST_TIMEOUT");
       }
 
-      await sleep(waitTime);
+      await delayWithSignal(waitTime, requestDeadline?.signal);
     }
   }
+};
+
+const parseRetryAfterSeconds = (headers) => {
+  if (!headers || typeof headers !== "object") return null;
+  const raw =
+    typeof headers.get === "function"
+      ? headers.get("retry-after")
+      : headers["retry-after"] ?? headers["Retry-After"];
+  if (typeof raw !== "string" && typeof raw !== "number") return null;
+  const trimmed = String(raw).trim();
+  if (!trimmed) return null;
+  if (/^\d+$/.test(trimmed)) {
+    const seconds = Number(trimmed);
+    return Number.isSafeInteger(seconds) && seconds > 0 ? seconds : null;
+  }
+  const targetMs = Date.parse(trimmed);
+  if (Number.isFinite(targetMs)) {
+    const diffSeconds = Math.ceil((targetMs - Date.now()) / 1000);
+    return diffSeconds > 0 ? diffSeconds : null;
+  }
+  return null;
 };
 
 export const formatGroqError = (error) => {
@@ -143,8 +343,33 @@ export const formatGroqError = (error) => {
     return new AppError("AI research request timed out. Please try again.", 504, "REQUEST_TIMEOUT");
   }
 
+  if (status === 413) {
+    const providerCode = String(error?.error?.code ?? error?.code ?? "").toLowerCase();
+    const rawMsg = String(error?.error?.message ?? error?.message ?? "");
+    const isTpmLimit =
+      providerCode === "rate_limit_exceeded" ||
+      /\btpm\b|tokens\s+per\s+minute|rate_limit_exceeded/i.test(rawMsg);
+    if (isTpmLimit) {
+      return new AppError(
+        "AI service rejected the request because it exceeded the model token-per-minute (TPM) limit.",
+        413,
+        "UPSTREAM_TPM_LIMIT_EXCEEDED"
+      );
+    }
+    return new AppError(
+      "AI service rejected the request because the payload was too large.",
+      413,
+      "UPSTREAM_PAYLOAD_TOO_LARGE"
+    );
+  }
+
   if (status === 429) {
-    return new AppError("AI service rate limit reached. Please try again shortly.", 503, "RATE_LIMIT_EXCEEDED");
+    const formatted = new AppError("AI service rate limit reached. Please try again shortly.", 503, "RATE_LIMIT_EXCEEDED");
+    const retryAfterSeconds = parseRetryAfterSeconds(error?.headers);
+    if (retryAfterSeconds !== null) {
+      formatted.retryAfterSeconds = retryAfterSeconds;
+    }
+    return formatted;
   }
 
   if (status === 401 || status === 403) {
@@ -172,19 +397,16 @@ export const formatGroqError = (error) => {
   return new AppError(`AI research service error: ${rawMessage}`, 502, "UPSTREAM_ERROR");
 };
 
-export const generateJsonWithGroq = async (prompt, options = {}) => {
+const generateJsonWithGroqInternal = async (prompt, options = {}, trace) => {
   const client = getGroqClient();
   const model = options.model ?? env.groqModel;
 
-  // Optional per-call completion-token cap, forwarded as Groq's
-  // `max_completion_tokens`. The configured reasoning model spends completion
-  // tokens on hidden reasoning as well, so the cap bounds total completion
-  // usage, not just the visible JSON. Invalid values are treated as absent so
-  // a malformed budget can never silently change request behavior.
-  const maxCompletionTokens =
-    Number.isInteger(options.maxCompletionTokens) && options.maxCompletionTokens > 0
-      ? options.maxCompletionTokens
-      : null;
+  const maxCompletionTokens = resolveValidatedCompletionTokens(options.maxCompletionTokens);
+  const maxRequestTokens = resolveValidatedMaxRequestTokens(options.maxRequestTokens);
+  const maxRetries =
+    Number.isInteger(options.maxRetries) && options.maxRetries >= 0
+      ? options.maxRetries
+      : MAX_RETRIES;
 
   // Optional per-request reasoning-effort control (`reasoning_effort`).
   // Lowering the effort reduces the hidden reasoning tokens a reasoning
@@ -194,28 +416,44 @@ export const generateJsonWithGroq = async (prompt, options = {}) => {
     ? options.reasoningEffort
     : null;
 
+  const messages = Array.isArray(options.messages) && options.messages.length > 0
+    ? options.messages
+    : [
+        ...(typeof options.systemPrompt === "string" && options.systemPrompt.trim()
+          ? [{ role: "system", content: options.systemPrompt }]
+          : []),
+        { role: "user", content: prompt }
+      ];
+
+  trace.maxCompletionTokens = maxCompletionTokens;
+  const budgetEstimate = validateGroqRequestBudget({
+    messages,
+    maxCompletionTokens,
+    maxRequestTokens,
+    tokenizer: options.tokenizer ?? null
+  });
+  trace.estimatedInputTokens = budgetEstimate.estimatedInputTokens;
+  trace.estimationMethod = budgetEstimate.estimationMethod === "tokenizer" ? "tokenizer" : "conservative_chars";
+  trace.maxCompletionTokens = maxCompletionTokens;
+  const limiter = options.tpmLimiter ?? getActiveGroqTpmLimiter();
+
   const requestBody = {
     model,
     temperature: 0.2,
     response_format: {
       type: "json_object"
     },
-    messages: [
-      {
-        role: "user",
-        content: prompt
-      }
-    ]
+    messages,
+    max_completion_tokens: maxCompletionTokens
   };
-  if (maxCompletionTokens !== null) {
-    requestBody.max_completion_tokens = maxCompletionTokens;
-  }
   if (reasoningEffort !== null) {
     requestBody.reasoning_effort = reasoningEffort;
   }
 
   const context = workflowStorage.getStore();
   const deadline = options.deadline ?? context?.deadline ?? null;
+  const requestDeadline = context?.requestDeadline ?? null;
+  requestDeadline?.assertActive();
 
   if (deadline) {
     const remainingMs = deadline - Date.now();
@@ -227,6 +465,7 @@ export const generateJsonWithGroq = async (prompt, options = {}) => {
   try {
     const response = await executeWithRetry(
       async () => {
+        requestDeadline?.assertActive();
         const remainingForAttempt = deadline ? deadline - Date.now() : DEFAULT_TIMEOUT_MS;
         // Bounded by both the configured attempt timeout and the remaining
         // workflow budget; a call never starts with more timeout than remains.
@@ -237,41 +476,176 @@ export const generateJsonWithGroq = async (prompt, options = {}) => {
         // guards its fetch up to the response headers, so it cannot bound a
         // slow body stream; the abort signal can, because the SDK wires it to
         // the underlying fetch and body reads reject once aborted.
+        const reservation = limiter.reserveTokens({ tokens: budgetEstimate.totalEstimatedTokens });
+        try {
+          const state = typeof limiter.getState === "function" ? limiter.getState() : null;
+          logger.info("groq_tpm_reserved", {
+            estimatedTokens: budgetEstimate.totalEstimatedTokens,
+            reservedTokens: reservation.tokens,
+            ...(state
+              ? {
+                  usedTokens: state.usedTokens,
+                  availableTokens: state.availableTokens,
+                  tpmLimit: state.tpmLimit,
+                  activeReservations: state.activeReservations
+                }
+              : {})
+          });
+        } catch {
+          // Logging failures must never alter Groq request behavior.
+        }
         const attemptAbort = new AbortController();
         const abortTimer = setTimeout(() => attemptAbort.abort(), attemptTimeout);
+        const onRequestAbort = () => attemptAbort.abort(requestDeadline.signal.reason);
+        requestDeadline?.signal.addEventListener("abort", onRequestAbort, { once: true });
+        let dispatched = false;
 
         try {
-          return await client.chat.completions.create(
+          requestDeadline?.assertActive();
+          dispatched = true;
+          const sdkStarted = diagnosticNow();
+          trace.attemptCount++;
+          let attemptResponse;
+          try {
+          const sdkWork = Promise.resolve(client.chat.completions.create(
             requestBody,
             {
               timeout: attemptTimeout,
               signal: attemptAbort.signal
             }
-          );
+          )).then((response) => {
+            const actual = response?.usage?.total_tokens;
+            if (typeof actual === "number" && Number.isInteger(actual) && Number.isFinite(actual) && actual >= 0) {
+              limiter.reconcileTokens(reservation.id, actual);
+            }
+            return response;
+          });
+          attemptResponse = await waitForSignal(sdkWork, attemptAbort.signal);
+          diagnostic("provider_attempt", { provider: "groq", operation: "other_endpoint", attempt: trace.attemptCount, outcome: "success", durationMs: diagnosticElapsed(sdkStarted) });
+          } catch (error) {
+            diagnostic("provider_attempt", { provider: "groq", operation: "other_endpoint", attempt: trace.attemptCount, outcome: "failure", durationMs: diagnosticElapsed(sdkStarted), statusCode: error?.status ?? error?.statusCode });
+            throw error;
+          }
+          const actualTotalTokens = attemptResponse?.usage?.total_tokens;
+          if (
+            typeof actualTotalTokens === "number" &&
+            Number.isFinite(actualTotalTokens) &&
+            Number.isInteger(actualTotalTokens) &&
+            actualTotalTokens >= 0
+          ) {
+            try {
+              const state = typeof limiter.getState === "function" ? limiter.getState() : null;
+              logger.info("groq_tpm_reconciled", {
+                totalTokens: actualTotalTokens,
+                ...(state
+                  ? {
+                      usedTokens: state.usedTokens,
+                      availableTokens: state.availableTokens,
+                      tpmLimit: state.tpmLimit,
+                      activeReservations: state.activeReservations
+                    }
+                  : {})
+              });
+            } catch {
+              // Logging failures must never alter Groq request behavior.
+            }
+          }
+          return attemptResponse;
         } catch (error) {
+          if (!dispatched) {
+            limiter.releaseTokens(reservation.id);
+          }
           // groq-sdk error classes do not set `name`, so its timeout/abort
           // errors cannot be classified by shape. Detect our own abort
           // directly and map it onto the existing timeout AppError path.
           if (attemptAbort.signal.aborted) {
+            requestDeadline?.assertActive();
             throw new AppError("AI research request timed out. Please try again.", 504, "REQUEST_TIMEOUT");
           }
           throw error;
         } finally {
           clearTimeout(abortTimer);
+          requestDeadline?.signal.removeEventListener("abort", onRequestAbort);
         }
       },
-      MAX_RETRIES,
+      maxRetries,
       INITIAL_RETRY_DELAY_MS,
-      deadline
+      deadline,
+      requestDeadline
     );
 
+    trace.usageAvailable = Boolean(response.usage);
+    if (response.usage) {
+      trace.promptTokens = response.usage.prompt_tokens;
+      trace.completionTokens = response.usage.completion_tokens;
+      trace.totalTokens = response.usage.total_tokens;
+    }
     const text = response.choices?.[0]?.message?.content ?? "";
-    return extractFirstJsonObject(text);
+
+    // Capture and log token usage for observability (safe to log, no sensitive data).
+    // Every successful completion generates a record. Logging failures never affect the response.
+    try {
+      const usage = response.usage;
+      if (usage) {
+        logger.info("groq_usage", {
+          model: response.model ?? model,
+          usageAvailable: true,
+          promptTokens: usage.prompt_tokens ?? null,
+          completionTokens: usage.completion_tokens ?? null,
+          totalTokens: usage.total_tokens ?? null,
+          reasoningTokens: usage.completion_tokens_details?.reasoning_tokens ?? null,
+          cachedTokens: usage.prompt_tokens_details?.cached_tokens ?? null
+        });
+      } else {
+        logger.info("groq_usage", {
+          model: response.model ?? model,
+          usageAvailable: false
+        });
+      }
+    } catch {
+      // Logging failures must never cause a successful Groq completion to fail.
+    }
+
+    try {
+      // Reconciliation happens before content validation: the provider has
+      // consumed the reported tokens even when this output cannot be used.
+      // The SDK documents "length" as a token-limit termination. Tool/function
+      // finishes are also not completed JSON reports. Missing/null remains
+      // compatible with providers and existing responses that omit metadata.
+      const finishReason = response.choices?.[0]?.finish_reason;
+      if (finishReason !== undefined && finishReason !== null && finishReason !== "stop") {
+        throw new AppError(
+          finishReason === "length" ? "AI service returned an incomplete response." : "AI service returned an unsupported completion outcome.",
+          502,
+          "JSON_EXTRACTION_FAILED"
+        );
+      }
+      const parsed = extractFirstJsonObject(text);
+      diagnostic("research_validation", { stage: "parse", outcome: "success" });
+      return parsed;
+    } catch (error) {
+      diagnostic("research_validation", { stage: "parse", outcome: "failure", reason: "json" });
+      throw error;
+    }
   } catch (error) {
     if (error instanceof AppError) {
       throw error;
     }
 
     throw formatGroqError(error);
+  }
+};
+
+export const generateJsonWithGroq = async (prompt, options = {}) => {
+  const started = diagnosticNow();
+  const model = options.model ?? env.groqModel;
+  const trace = { attemptCount: 0, model: model === "openai/gpt-oss-120b" ? model : "other" };
+  try {
+    const result = await generateJsonWithGroqInternal(prompt, options, trace);
+    diagnostic("groq_generation", { ...trace, outcome: "success", durationMs: diagnosticElapsed(started) });
+    return result;
+  } catch (error) {
+    diagnostic("groq_generation", { ...trace, estimatedInputTokens: trace.estimatedInputTokens ?? error?.estimatedInputTokens, outcome: "failure", durationMs: diagnosticElapsed(started), reason: diagnosticReason(error), retryAfterSeconds: error?.retryAfterSeconds });
+    throw error;
   }
 };

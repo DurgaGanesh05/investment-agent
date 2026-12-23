@@ -1,6 +1,6 @@
 # AI Investment Research Agent
 
-An AI-powered web application that researches a company and generates an investment recommendation using a 4-stage LangGraph workflow powered by Groq (`openai/gpt-oss-120b`). A separate verified financial data layer fetches Financial Modeling Prep (FMP) fundamentals; it is not yet wired into the research workflow.
+An AI-powered web application that researches a company and produces a qualitative research report using a LangGraph workflow powered by Groq (`openai/gpt-oss-120b`). A verified financial data layer fetches and validates IndianAPI fundamentals for supported Indian equities before research analysis.
 
 ---
 
@@ -8,9 +8,9 @@ An AI-powered web application that researches a company and generates an investm
 
 The AI Investment Research Agent allows users to enter a company name and receive an AI-generated investment analysis.
 
-The application performs qualitative research, fundamental assessment, thesis construction, and a final recommendation with a confidence score and reasoning.
+The application performs qualitative research, fundamental assessment, thesis construction and a deterministic rating eligibility assessment.
 
-The backend uses LangGraph to orchestrate four AI steps. The frontend is a React + Vite UI. Verified market/financial snapshots are available from `GET /financial-data/:ticker`.
+The backend uses a single LangGraph analysis node, with at most one validation-correction retry. The frontend is a React + Vite UI. Verified market/financial snapshots are available from `GET /financial-data/:ticker`.
 
 ---
 
@@ -35,12 +35,13 @@ https://investment-agent-3uzp.onrender.com/health
 
 # Features
 
-- AI-powered company research (4-stage LangGraph workflow)
-- Investment recommendation (Invest / Hold / Avoid)
-- Confidence score (0–100 integer)
+- AI-powered company research (one LangGraph analysis node with bounded validation correction)
+- Rating eligibility and separate financial, external evidence and valuation coverage indicators
+- Manual financial peer comparison and source-attributed governance evidence
 - Overview, industry, thesis, bull/bear cases, catalysts, and concerns
 - Qualitative fundamental assessment (business quality, competitive advantage, financial health)
-- Verified financial data endpoint backed by Financial Modeling Prep (FMP) (not yet used by LangGraph)
+- Verified financial data endpoint backed by IndianAPI (sole V1 financial-data provider for supported Indian equities)
+- IndianAPI company-name discovery, verified direct NSE ticker lookup, and discovery-based BSE lookup; known unsupported international issuers can return `422 UNSUPPORTED_MARKET`, while unverified searches can return `404 COMPANY_NOT_FOUND`
 - Responsive React frontend
 - REST API backend using Express
 
@@ -61,7 +62,8 @@ https://investment-agent-3uzp.onrender.com/health
 - Express.js
 - LangGraph
 - Groq API (`openai/gpt-oss-120b`)
-- Financial Modeling Prep (FMP) (financial data provider)
+- IndianAPI (sole V1 financial data provider)
+- Tavily (optional external web research)
 
 ---
 
@@ -126,7 +128,9 @@ NODE_ENV=development
 GROQ_API_KEY=your_groq_api_key_here
 GROQ_MODEL=openai/gpt-oss-120b
 CORS_ORIGIN=http://localhost:5173
-FMP_API_KEY=your_fmp_api_key_here
+INDIANAPI_API_KEY=your_indianapi_api_key_here
+TAVILY_API_KEY=your_tavily_api_key_here
+TRUST_PROXY=false
 FINANCIAL_CACHE_TTL_MS=3600000
 ```
 
@@ -165,7 +169,9 @@ http://localhost:5173
 | GROQ_API_KEY | Groq API key |
 | GROQ_MODEL | Groq model id (default `openai/gpt-oss-120b`) |
 | CORS_ORIGIN | Allowed frontend origin(s) |
-| FMP_API_KEY | Financial Modeling Prep API key |
+| INDIANAPI_API_KEY | IndianAPI key (sole V1 financial-data provider) |
+| TAVILY_API_KEY | Optional Tavily API key for external web research |
+| TRUST_PROXY | Express proxy-trust setting (`false`, `0`, or hop count `1`–`5`, default `false`) |
 | FINANCIAL_CACHE_TTL_MS | In-memory financial cache TTL in milliseconds (default `3600000`) |
 
 ---
@@ -182,176 +188,67 @@ Request
 
 ```json
 {
-  "company": "Apple"
+  "company": "Reliance Industries"
 }
 ```
 
-Response (14 fields)
+A successful response has the qualitative report, `ticker`, `resolution`, `financialData`, `financialMetrics`, `notice` and nullable `externalResearch`. It also includes `supplementaryFinancialData`, `valuationAssessment`, `governanceAssessment` and `ratingAssessment`. The last reports `INSUFFICIENT_EVIDENCE` with structured reasons and coverage. Both legacy fields, `recommendation` and `confidence`, are null. Current frontend validation requires an update before it can display these reports. See the [frontend requirements](backend/docs/frontend-resolution-requirements.md).
 
-```json
-{
-  "company": "Apple",
-  "overview": "...",
-  "industry": "...",
-  "investmentThesis": "...",
-  "fundamentalAssessment": {
-    "businessQuality": "...",
-    "competitiveAdvantage": "...",
-    "financialHealth": "..."
-  },
-  "strengths": [],
-  "risks": [],
-  "keyCatalysts": [],
-  "keyConcerns": [],
-  "bullCase": "...",
-  "bearCase": "...",
-  "recommendation": "Invest",
-  "confidence": 88,
-  "reasoning": "..."
-}
-```
-
-`recommendation` is exactly one of: `Invest`, `Hold`, `Avoid`.
-
-Research prompts are qualitative. They do not use the FMP financial layer yet.
+Known unsupported international issuers can return `422 UNSUPPORTED_MARKET`. Unverified searches may return `404 COMPANY_NOT_FOUND`. Research can succeed with an identity-verified `INCOMPLETE` snapshot when observations are missing and the financial integrity checks pass.
 
 ### GET /financial-data/:ticker
 
-Resolves a ticker or a small set of known company names (for example `Apple` → `AAPL`) and returns a normalized snapshot:
+Resolves Indian equity names by IndianAPI discovery and verifies the issuer and listing using `/stock`. Explicit NSE symbols can use direct stock lookup; BSE identifiers currently rely on discovery, whose coverage is not guaranteed. Unverified searches may return `404 COMPANY_NOT_FOUND`; recognized unsupported international issuers may return `422 UNSUPPORTED_MARKET`. Ambiguous results require an explicit listing selection.
 
 ```json
 {
   "status": "OK",
+  "resolution": {
+    "providerVerified": true,
+    "verificationStatus": "PROVIDER_VERIFIED"
+  },
   "data": {
-    "company": { "name": "...", "ticker": "AAPL", "exchange": "...", "currency": "..." },
-    "market": { "price": 0, "marketCap": 0 },
+    "company": { "name": "Reliance Industries", "ticker": "RELIANCE.NS", "exchange": "NSE", "currency": "INR" },
+    "market": { "price": 100, "marketCap": null },
     "financials": {
       "revenue": 0,
       "netIncome": 0,
       "eps": 0,
       "totalAssets": 0,
       "totalLiabilities": 0,
-      "cashAndEquivalents": 0
+      "cashAndEquivalents": null
     },
     "periods": { "fiscalDate": "...", "periodType": "Annual" },
-    "metadata": { "source": "Financial Modeling Prep", "retrievedAt": "..." }
+    "metadata": { "source": "IndianAPI", "retrievedAt": "..." }
   }
 }
 ```
 
-Missing values are `null`, never fabricated zeros. Results are cached in memory by ticker.
+This endpoint requires core financial completeness. It can return a verified `PARTIAL` snapshot when optional information or reporting metadata is absent. Core completeness failures return `502 FINANCIAL_DATA_INCOMPLETE` with safe missing-field details when available. Missing values are `null`, never fabricated zeros. Provider-verified snapshots are cached in process, isolated by provider configuration and exchange-qualified ticker; identity associations bind to the exact cache generation. Research context has a separate bounded freshness-aware cache. Neither cache is shared across processes.
+
+### POST /peer-comparison
+
+Submit `company` and one to three explicitly selected `peers`. The response includes the verified primary identity, per-peer outcomes, observations, comparability reasons and eligible sample medians. Compare peers independently of the primary research request. See the [peer comparison contract](backend/docs/peer-comparison.md).
 
 ---
 
-# How It Works
+# How It Works and Architecture
 
-The backend uses LangGraph to execute a four-step workflow.
+The backend resolves the requested company or ticker, verifies the issuer and listing with IndianAPI, and validates the resulting financial snapshot. Deterministic metrics are calculated from compatible financial data. Tavily optionally supplies separately identified qualitative web evidence; Groq generates one structured analysis through the LangGraph `analysis_step`, with at most one validation-correction attempt. Output is validated again before final assembly. Evidence and model interpretation are distinct, and event checks are bounded rather than a guarantee of factual accuracy.
 
-1. **research_step** — overview, industry, strengths, and risks
-2. **fundamental_step** — qualitative fundamental assessment, key catalysts, and key concerns
-3. **thesis_step** — investment thesis, bull case, and bear case
-4. **recommendation_step** — Invest / Hold / Avoid, confidence, and reasoning
+Financial snapshots and verified identity associations are process-local and configuration-bound; research context is separately cached with financial and evidence freshness limits. Research, financial data and peer comparison each use a 50-second overall consumer deadline. A disconnected or expired consumer stops waiting while independently bounded shared acquisition may continue for other consumers. Provider-specific timeouts can occur earlier. The frontend transport is configured for 60 seconds.
 
-A separate financial data service talks to Financial Modeling Prep (FMP) through a provider module. LangGraph does not consume that data yet.
+IndianAPI is the sole financial provider. Direct qualified NSE lookup is verified against the provider's returned exchange code; company names and BSE identifiers use discovery, which can be incomplete. Provider currency, scale, reporting-basis and quote-timestamp limitations are detailed in `backend/docs/financial-coverage-inventory.md`. The financial metric units are documented in `backend/docs/financial-metric-units.md`.
 
----
+See the [rating methodology](backend/docs/rating-assessment.md) and [backend closure register](backend/docs/stage7-issue-reconciliation.md#v1-f1-current-dispositions) for final eligibility, error handling and acceptance requirements.
 
-# Architecture
+# Testing and Runtime
 
-```
-User
-  │
-  ▼
-React Frontend
-  │
-HTTP Request
-  │
-Express Backend
-  │
-Research Controller
-  │
-LangGraph Workflow
-  │
-├── research_step
-├── fundamental_step
-├── thesis_step
-└── recommendation_step
-  │
-Groq (`openai/gpt-oss-120b`)
-  │
-JSON Response
-  │
-React UI
+The backend is currently verified on Node.js **24.17.0**; its declared supported range is `>=24.17.0 <25`. Compatibility with other Node releases has not been established. From `backend`, `npm test` starts the test suite in a minimal environment, disables dotenv loading, sets `SKIP_LIVE_TESTS=1`, and preloads the existing offline network guard. The guard allows controlled loopback and blocks external fetch/socket destinations within its documented scope. Some sandboxes require explicit loopback permission. The guard is not a general operating-system network sandbox; child processes must inherit the preload.
 
-GET /financial-data/:ticker
-  │
-financialDataService (resolve, cache, in-flight deduplicate, normalize)
-  │
-fmpProvider
-  │
-Financial Modeling Prep (profile, quote, income-statement, balance-sheet-statement)
-```
+Live smoke tests are separate, consume provider quota, and require explicit authorization and `RUN_LIVE_TESTS=1`; never enable them for ordinary tests. With authorization, the existing `test:live:indianapi`, `test:live:groq`, and `test:live` scripts provide the bounded smoke commands. Invalid or ambiguous arguments fail before provider calls. Do not run live tests without authorization.
 
 ---
-
-# Key Design Decisions & Trade-offs
-
-## Design Decisions
-
-- Used LangGraph to model the workflow as sequential AI nodes.
-- Used the Groq API with `openai/gpt-oss-120b` to generate structured JSON responses.
-- Isolated Financial Modeling Prep behind a thin provider so the public financial schema stays provider-agnostic.
-- Separated prompts into reusable modules.
-- Built a REST API using Express for frontend-backend communication.
-
-## Trade-offs
-
-- AI responses depend on the availability of the Groq API.
-- No database is used because data persistence is not required.
-- No authentication is implemented since the project focuses on AI workflow.
-- The quality of recommendations depends on the underlying language model.
----
-
-                    +----------------+
-                    |     User       |
-                    +-------+--------+
-                            |
-                            v
-                +-----------------------+
-                |   React Frontend      |
-                +-----------+-----------+
-                            |
-                     POST /research
-                            |
-                            v
-                +-----------------------+
-                |   Express Backend     |
-                +-----------+-----------+
-                            |
-                            v
-                +-----------------------+
-                |   LangGraph Workflow  |
-                +-----------+-----------+
-                            |
-        +-------------------+-------------------+-------------------+
-        |                   |                   |                   |
-        v                   v                   v                   v
- research_step     fundamental_step      thesis_step     recommendation_step
-        |                   |                   |                   |
-        +-------------------+-------------------+-------------------+
-                            |
-                            v
-                      Groq LLM API
-                            |
-                            v
-                     JSON Response
-                            |
-                            v
-                     React UI Display
-
----
-
-
 
 # Deployment
 
@@ -377,59 +274,16 @@ Model: openai/gpt-oss-120b
 The model is used to perform:
 - Company research
 - Investment analysis
-- Recommendation generation
-- Confidence scoring
+- Qualitative interpretation of the available evidence
 
 ---
 
 
-# Example Runs
+# Example Inputs
 
-### Input
-
-```
-GameStop
-```
-
-### Output
-
-
-<img width="1470" height="956" alt="image" src="https://github.com/user-attachments/assets/be16c49c-3beb-4ea6-918c-7dc40ef9e6dd" />
-
-
+Use a supported Indian company name such as `Reliance Industries` or an explicitly NSE-qualified ticker such as `HDFCBANK.NS`. Search availability is provider-dependent. Historical examples of non-Indian equities do not describe the current supported market.
 
 ---
-
-### Input
-
-```
-Apple
-```
-
-### Output
-
-
-<img width="1470" height="956" alt="image" src="https://github.com/user-attachments/assets/f35131d8-88c8-47a3-9385-12bb16c89879" />
-
-
-
----
-
-### Input
-
-```
-Nokia
-```
-
-### Output
-
-
-<img width="1470" height="956" alt="image" src="https://github.com/user-attachments/assets/43d79150-293d-4a39-994b-ee0dc6dd9599" />
-
-
-
----
-
 
 # AI-Assisted Development
 
@@ -447,13 +301,13 @@ All architecture decisions, implementation, debugging, deployment, and testing w
 
 # What I Would Improve With More Time
 
-- Feed verified FMP data into the LangGraph research workflow (P2.2).
-- Compare multiple companies.
+- Historical V0 note: originally prototyped with FMP before migrating to IndianAPI-only V1.
+- Present the existing manual peer comparison in the frontend.
 - Add charts and financial visualizations.
 - Store previous analyses in a database.
 - Add user authentication.
 - Containerize the application using Docker.
-- Add caching for repeated research analyses.
+- Explore durable, cross-process caching if required.
 - Stream AI responses for improved user experience.
 
 ---

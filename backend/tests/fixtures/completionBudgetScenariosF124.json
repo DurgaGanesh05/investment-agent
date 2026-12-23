@@ -1,0 +1,541 @@
+{
+  "description": "Offline arithmetic scenarios from accepted F-12.2C synthetic input estimates; candidates are not production settings or provider usage.",
+  "budgets": [
+    1600,
+    1400,
+    1200,
+    1000,
+    900,
+    800
+  ],
+  "rows": [
+    {
+      "id": "corporate_partial_no_evidence",
+      "inputEstimate": 2365,
+      "candidates": {
+        "800": {
+          "reservation": 3165,
+          "capacityPercent": 39.56,
+          "twoEqualFit": true,
+          "maximumPriorUsage": 4835,
+          "withinRequestBudget": true
+        },
+        "900": {
+          "reservation": 3265,
+          "capacityPercent": 40.81,
+          "twoEqualFit": true,
+          "maximumPriorUsage": 4735,
+          "withinRequestBudget": true
+        },
+        "1000": {
+          "reservation": 3365,
+          "capacityPercent": 42.06,
+          "twoEqualFit": true,
+          "maximumPriorUsage": 4635,
+          "withinRequestBudget": true
+        },
+        "1200": {
+          "reservation": 3565,
+          "capacityPercent": 44.56,
+          "twoEqualFit": true,
+          "maximumPriorUsage": 4435,
+          "withinRequestBudget": true
+        },
+        "1400": {
+          "reservation": 3765,
+          "capacityPercent": 47.06,
+          "twoEqualFit": true,
+          "maximumPriorUsage": 4235,
+          "withinRequestBudget": true
+        },
+        "1600": {
+          "reservation": 3965,
+          "capacityPercent": 49.56,
+          "twoEqualFit": true,
+          "maximumPriorUsage": 4035,
+          "withinRequestBudget": true
+        }
+      }
+    },
+    {
+      "id": "corporate_partial_three_evidence",
+      "inputEstimate": 3337,
+      "candidates": {
+        "800": {
+          "reservation": 4137,
+          "capacityPercent": 51.71,
+          "twoEqualFit": false,
+          "maximumPriorUsage": 3863,
+          "withinRequestBudget": true
+        },
+        "900": {
+          "reservation": 4237,
+          "capacityPercent": 52.96,
+          "twoEqualFit": false,
+          "maximumPriorUsage": 3763,
+          "withinRequestBudget": true
+        },
+        "1000": {
+          "reservation": 4337,
+          "capacityPercent": 54.21,
+          "twoEqualFit": false,
+          "maximumPriorUsage": 3663,
+          "withinRequestBudget": true
+        },
+        "1200": {
+          "reservation": 4537,
+          "capacityPercent": 56.71,
+          "twoEqualFit": false,
+          "maximumPriorUsage": 3463,
+          "withinRequestBudget": true
+        },
+        "1400": {
+          "reservation": 4737,
+          "capacityPercent": 59.21,
+          "twoEqualFit": false,
+          "maximumPriorUsage": 3263,
+          "withinRequestBudget": true
+        },
+        "1600": {
+          "reservation": 4937,
+          "capacityPercent": 61.71,
+          "twoEqualFit": false,
+          "maximumPriorUsage": 3063,
+          "withinRequestBudget": true
+        }
+      }
+    },
+    {
+      "id": "bank_partial_three_evidence",
+      "inputEstimate": 3057,
+      "candidates": {
+        "800": {
+          "reservation": 3857,
+          "capacityPercent": 48.21,
+          "twoEqualFit": true,
+          "maximumPriorUsage": 4143,
+          "withinRequestBudget": true
+        },
+        "900": {
+          "reservation": 3957,
+          "capacityPercent": 49.46,
+          "twoEqualFit": true,
+          "maximumPriorUsage": 4043,
+          "withinRequestBudget": true
+        },
+        "1000": {
+          "reservation": 4057,
+          "capacityPercent": 50.71,
+          "twoEqualFit": false,
+          "maximumPriorUsage": 3943,
+          "withinRequestBudget": true
+        },
+        "1200": {
+          "reservation": 4257,
+          "capacityPercent": 53.21,
+          "twoEqualFit": false,
+          "maximumPriorUsage": 3743,
+          "withinRequestBudget": true
+        },
+        "1400": {
+          "reservation": 4457,
+          "capacityPercent": 55.71,
+          "twoEqualFit": false,
+          "maximumPriorUsage": 3543,
+          "withinRequestBudget": true
+        },
+        "1600": {
+          "reservation": 4657,
+          "capacityPercent": 58.21,
+          "twoEqualFit": false,
+          "maximumPriorUsage": 3343,
+          "withinRequestBudget": true
+        }
+      }
+    },
+    {
+      "id": "corporate_complete_no_evidence",
+      "inputEstimate": 1798,
+      "candidates": {
+        "800": {
+          "reservation": 2598,
+          "capacityPercent": 32.48,
+          "twoEqualFit": true,
+          "maximumPriorUsage": 5402,
+          "withinRequestBudget": true
+        },
+        "900": {
+          "reservation": 2698,
+          "capacityPercent": 33.73,
+          "twoEqualFit": true,
+          "maximumPriorUsage": 5302,
+          "withinRequestBudget": true
+        },
+        "1000": {
+          "reservation": 2798,
+          "capacityPercent": 34.98,
+          "twoEqualFit": true,
+          "maximumPriorUsage": 5202,
+          "withinRequestBudget": true
+        },
+        "1200": {
+          "reservation": 2998,
+          "capacityPercent": 37.48,
+          "twoEqualFit": true,
+          "maximumPriorUsage": 5002,
+          "withinRequestBudget": true
+        },
+        "1400": {
+          "reservation": 3198,
+          "capacityPercent": 39.98,
+          "twoEqualFit": true,
+          "maximumPriorUsage": 4802,
+          "withinRequestBudget": true
+        },
+        "1600": {
+          "reservation": 3398,
+          "capacityPercent": 42.48,
+          "twoEqualFit": true,
+          "maximumPriorUsage": 4602,
+          "withinRequestBudget": true
+        }
+      }
+    },
+    {
+      "id": "corporate_five_year_history",
+      "inputEstimate": 3802,
+      "candidates": {
+        "800": {
+          "reservation": 4602,
+          "capacityPercent": 57.52,
+          "twoEqualFit": false,
+          "maximumPriorUsage": 3398,
+          "withinRequestBudget": true
+        },
+        "900": {
+          "reservation": 4702,
+          "capacityPercent": 58.77,
+          "twoEqualFit": false,
+          "maximumPriorUsage": 3298,
+          "withinRequestBudget": true
+        },
+        "1000": {
+          "reservation": 4802,
+          "capacityPercent": 60.02,
+          "twoEqualFit": false,
+          "maximumPriorUsage": 3198,
+          "withinRequestBudget": true
+        },
+        "1200": {
+          "reservation": 5002,
+          "capacityPercent": 62.52,
+          "twoEqualFit": false,
+          "maximumPriorUsage": 2998,
+          "withinRequestBudget": true
+        },
+        "1400": {
+          "reservation": 5202,
+          "capacityPercent": 65.03,
+          "twoEqualFit": false,
+          "maximumPriorUsage": 2798,
+          "withinRequestBudget": true
+        },
+        "1600": {
+          "reservation": 5402,
+          "capacityPercent": 67.53,
+          "twoEqualFit": false,
+          "maximumPriorUsage": 2598,
+          "withinRequestBudget": true
+        }
+      }
+    },
+    {
+      "id": "corporate_large_financial_metadata",
+      "inputEstimate": 3799,
+      "candidates": {
+        "800": {
+          "reservation": 4599,
+          "capacityPercent": 57.49,
+          "twoEqualFit": false,
+          "maximumPriorUsage": 3401,
+          "withinRequestBudget": true
+        },
+        "900": {
+          "reservation": 4699,
+          "capacityPercent": 58.74,
+          "twoEqualFit": false,
+          "maximumPriorUsage": 3301,
+          "withinRequestBudget": true
+        },
+        "1000": {
+          "reservation": 4799,
+          "capacityPercent": 59.99,
+          "twoEqualFit": false,
+          "maximumPriorUsage": 3201,
+          "withinRequestBudget": true
+        },
+        "1200": {
+          "reservation": 4999,
+          "capacityPercent": 62.49,
+          "twoEqualFit": false,
+          "maximumPriorUsage": 3001,
+          "withinRequestBudget": true
+        },
+        "1400": {
+          "reservation": 5199,
+          "capacityPercent": 64.99,
+          "twoEqualFit": false,
+          "maximumPriorUsage": 2801,
+          "withinRequestBudget": true
+        },
+        "1600": {
+          "reservation": 5399,
+          "capacityPercent": 67.49,
+          "twoEqualFit": false,
+          "maximumPriorUsage": 2601,
+          "withinRequestBudget": true
+        }
+      }
+    },
+    {
+      "id": "corporate_long_evidence_metadata",
+      "inputEstimate": 4446,
+      "candidates": {
+        "800": {
+          "reservation": 5246,
+          "capacityPercent": 65.58,
+          "twoEqualFit": false,
+          "maximumPriorUsage": 2754,
+          "withinRequestBudget": true
+        },
+        "900": {
+          "reservation": 5346,
+          "capacityPercent": 66.83,
+          "twoEqualFit": false,
+          "maximumPriorUsage": 2654,
+          "withinRequestBudget": true
+        },
+        "1000": {
+          "reservation": 5446,
+          "capacityPercent": 68.08,
+          "twoEqualFit": false,
+          "maximumPriorUsage": 2554,
+          "withinRequestBudget": true
+        },
+        "1200": {
+          "reservation": 5646,
+          "capacityPercent": 70.58,
+          "twoEqualFit": false,
+          "maximumPriorUsage": 2354,
+          "withinRequestBudget": true
+        },
+        "1400": {
+          "reservation": 5846,
+          "capacityPercent": 73.08,
+          "twoEqualFit": false,
+          "maximumPriorUsage": 2154,
+          "withinRequestBudget": true
+        },
+        "1600": {
+          "reservation": 6046,
+          "capacityPercent": 75.58,
+          "twoEqualFit": false,
+          "maximumPriorUsage": 1954,
+          "withinRequestBudget": true
+        }
+      }
+    },
+    {
+      "id": "corporate_duplicate_preselected_evidence",
+      "inputEstimate": 3337,
+      "candidates": {
+        "800": {
+          "reservation": 4137,
+          "capacityPercent": 51.71,
+          "twoEqualFit": false,
+          "maximumPriorUsage": 3863,
+          "withinRequestBudget": true
+        },
+        "900": {
+          "reservation": 4237,
+          "capacityPercent": 52.96,
+          "twoEqualFit": false,
+          "maximumPriorUsage": 3763,
+          "withinRequestBudget": true
+        },
+        "1000": {
+          "reservation": 4337,
+          "capacityPercent": 54.21,
+          "twoEqualFit": false,
+          "maximumPriorUsage": 3663,
+          "withinRequestBudget": true
+        },
+        "1200": {
+          "reservation": 4537,
+          "capacityPercent": 56.71,
+          "twoEqualFit": false,
+          "maximumPriorUsage": 3463,
+          "withinRequestBudget": true
+        },
+        "1400": {
+          "reservation": 4737,
+          "capacityPercent": 59.21,
+          "twoEqualFit": false,
+          "maximumPriorUsage": 3263,
+          "withinRequestBudget": true
+        },
+        "1600": {
+          "reservation": 4937,
+          "capacityPercent": 61.71,
+          "twoEqualFit": false,
+          "maximumPriorUsage": 3063,
+          "withinRequestBudget": true
+        }
+      }
+    },
+    {
+      "id": "actual_validation_retry",
+      "inputEstimate": 3380,
+      "candidates": {
+        "800": {
+          "reservation": 4180,
+          "capacityPercent": 52.25,
+          "twoEqualFit": false,
+          "maximumPriorUsage": 3820,
+          "withinRequestBudget": true
+        },
+        "900": {
+          "reservation": 4280,
+          "capacityPercent": 53.5,
+          "twoEqualFit": false,
+          "maximumPriorUsage": 3720,
+          "withinRequestBudget": true
+        },
+        "1000": {
+          "reservation": 4380,
+          "capacityPercent": 54.75,
+          "twoEqualFit": false,
+          "maximumPriorUsage": 3620,
+          "withinRequestBudget": true
+        },
+        "1200": {
+          "reservation": 4580,
+          "capacityPercent": 57.25,
+          "twoEqualFit": false,
+          "maximumPriorUsage": 3420,
+          "withinRequestBudget": true
+        },
+        "1400": {
+          "reservation": 4780,
+          "capacityPercent": 59.75,
+          "twoEqualFit": false,
+          "maximumPriorUsage": 3220,
+          "withinRequestBudget": true
+        },
+        "1600": {
+          "reservation": 4980,
+          "capacityPercent": 62.25,
+          "twoEqualFit": false,
+          "maximumPriorUsage": 3020,
+          "withinRequestBudget": true
+        }
+      }
+    },
+    {
+      "id": "actual_financial_retry",
+      "inputEstimate": 3458,
+      "candidates": {
+        "800": {
+          "reservation": 4258,
+          "capacityPercent": 53.23,
+          "twoEqualFit": false,
+          "maximumPriorUsage": 3742,
+          "withinRequestBudget": true
+        },
+        "900": {
+          "reservation": 4358,
+          "capacityPercent": 54.48,
+          "twoEqualFit": false,
+          "maximumPriorUsage": 3642,
+          "withinRequestBudget": true
+        },
+        "1000": {
+          "reservation": 4458,
+          "capacityPercent": 55.73,
+          "twoEqualFit": false,
+          "maximumPriorUsage": 3542,
+          "withinRequestBudget": true
+        },
+        "1200": {
+          "reservation": 4658,
+          "capacityPercent": 58.23,
+          "twoEqualFit": false,
+          "maximumPriorUsage": 3342,
+          "withinRequestBudget": true
+        },
+        "1400": {
+          "reservation": 4858,
+          "capacityPercent": 60.73,
+          "twoEqualFit": false,
+          "maximumPriorUsage": 3142,
+          "withinRequestBudget": true
+        },
+        "1600": {
+          "reservation": 5058,
+          "capacityPercent": 63.23,
+          "twoEqualFit": false,
+          "maximumPriorUsage": 2942,
+          "withinRequestBudget": true
+        }
+      }
+    },
+    {
+      "id": "actual_event_retry",
+      "inputEstimate": 3431,
+      "candidates": {
+        "800": {
+          "reservation": 4231,
+          "capacityPercent": 52.89,
+          "twoEqualFit": false,
+          "maximumPriorUsage": 3769,
+          "withinRequestBudget": true
+        },
+        "900": {
+          "reservation": 4331,
+          "capacityPercent": 54.14,
+          "twoEqualFit": false,
+          "maximumPriorUsage": 3669,
+          "withinRequestBudget": true
+        },
+        "1000": {
+          "reservation": 4431,
+          "capacityPercent": 55.39,
+          "twoEqualFit": false,
+          "maximumPriorUsage": 3569,
+          "withinRequestBudget": true
+        },
+        "1200": {
+          "reservation": 4631,
+          "capacityPercent": 57.89,
+          "twoEqualFit": false,
+          "maximumPriorUsage": 3369,
+          "withinRequestBudget": true
+        },
+        "1400": {
+          "reservation": 4831,
+          "capacityPercent": 60.39,
+          "twoEqualFit": false,
+          "maximumPriorUsage": 3169,
+          "withinRequestBudget": true
+        },
+        "1600": {
+          "reservation": 5031,
+          "capacityPercent": 62.89,
+          "twoEqualFit": false,
+          "maximumPriorUsage": 2969,
+          "withinRequestBudget": true
+        }
+      }
+    }
+  ]
+}

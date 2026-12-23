@@ -1,0 +1,448 @@
+{
+  "rows": [
+    {
+      "id": "corporate_partial_no_evidence",
+      "chars": 12590,
+      "bytes": 12596,
+      "inputEstimate": 3323,
+      "completion": 1600,
+      "reservation": 4923,
+      "tpmPct": 61.54,
+      "requestBudgetFits": true,
+      "twoReservationsFit": false,
+      "remainingAfterOne": 3077,
+      "financialProjectionChars": 5160,
+      "derivedMetricsChars": 1232
+    },
+    {
+      "id": "corporate_partial_three_evidence",
+      "chars": 17942,
+      "bytes": 17952,
+      "inputEstimate": 4731,
+      "completion": 1600,
+      "reservation": 6331,
+      "tpmPct": 79.14,
+      "requestBudgetFits": true,
+      "twoReservationsFit": false,
+      "remainingAfterOne": 1669,
+      "financialProjectionChars": 5160,
+      "derivedMetricsChars": 1232
+    },
+    {
+      "id": "bank_partial_three_evidence",
+      "chars": 17012,
+      "bytes": 17024,
+      "inputEstimate": 4486,
+      "completion": 1600,
+      "reservation": 6086,
+      "tpmPct": 76.08,
+      "requestBudgetFits": true,
+      "twoReservationsFit": false,
+      "remainingAfterOne": 1914,
+      "financialProjectionChars": 3769,
+      "derivedMetricsChars": 1008
+    },
+    {
+      "id": "corporate_complete_no_evidence",
+      "chars": 10091,
+      "bytes": 10097,
+      "inputEstimate": 2665,
+      "completion": 1600,
+      "reservation": 4265,
+      "tpmPct": 53.31,
+      "requestBudgetFits": true,
+      "twoReservationsFit": false,
+      "remainingAfterOne": 3735,
+      "financialProjectionChars": 3060,
+      "derivedMetricsChars": 833
+    },
+    {
+      "id": "corporate_five_year_history",
+      "chars": 19710,
+      "bytes": 19720,
+      "inputEstimate": 5196,
+      "completion": 1600,
+      "reservation": 6796,
+      "tpmPct": 84.95,
+      "requestBudgetFits": true,
+      "twoReservationsFit": false,
+      "remainingAfterOne": 1204,
+      "financialProjectionChars": 6530,
+      "derivedMetricsChars": 1630
+    },
+    {
+      "id": "corporate_large_financial_metadata",
+      "chars": 34689,
+      "bytes": 34699,
+      "inputEstimate": 9138,
+      "completion": 1600,
+      "reservation": 10738,
+      "tpmPct": 134.22,
+      "requestBudgetFits": false,
+      "twoReservationsFit": false,
+      "remainingAfterOne": null,
+      "financialProjectionChars": 21509,
+      "derivedMetricsChars": 1630
+    },
+    {
+      "id": "corporate_long_evidence_metadata",
+      "chars": 22155,
+      "bytes": 22165,
+      "inputEstimate": 5840,
+      "completion": 1600,
+      "reservation": 7440,
+      "tpmPct": 93,
+      "requestBudgetFits": true,
+      "twoReservationsFit": false,
+      "remainingAfterOne": 560,
+      "financialProjectionChars": 6530,
+      "derivedMetricsChars": 1630
+    },
+    {
+      "id": "corporate_duplicate_preselected_evidence",
+      "chars": 17942,
+      "bytes": 17952,
+      "inputEstimate": 4731,
+      "completion": 1600,
+      "reservation": 6331,
+      "tpmPct": 79.14,
+      "requestBudgetFits": true,
+      "twoReservationsFit": false,
+      "remainingAfterOne": 1669,
+      "financialProjectionChars": 5160,
+      "derivedMetricsChars": 1232
+    },
+    {
+      "id": "actual_validation_retry",
+      "chars": 18105,
+      "bytes": 18115,
+      "inputEstimate": 4774,
+      "completion": 1600,
+      "reservation": 6374,
+      "tpmPct": 79.67,
+      "requestBudgetFits": true,
+      "twoReservationsFit": false,
+      "remainingAfterOne": 1626,
+      "correction": {
+        "chars": 163,
+        "bytes": 163,
+        "estimatedContentTokens": 42.89,
+        "pctChars": 0.9
+      }
+    }
+  ],
+  "sectionTables": {
+    "corporate_partial_three_evidence": {
+      "analyst_task": {
+        "chars": 264,
+        "bytes": 264,
+        "estimatedContentTokens": 69.47,
+        "pctChars": 1.47
+      },
+      "external_evidence": {
+        "chars": 2275,
+        "bytes": 2275,
+        "estimatedContentTokens": 598.68,
+        "pctChars": 12.68
+      },
+      "external_evidence_rules": {
+        "chars": 3180,
+        "bytes": 3184,
+        "estimatedContentTokens": 836.84,
+        "pctChars": 17.72
+      },
+      "intro_integrity": {
+        "chars": 335,
+        "bytes": 335,
+        "estimatedContentTokens": 88.16,
+        "pctChars": 1.87
+      },
+      "financial_projection": {
+        "chars": 5160,
+        "bytes": 5160,
+        "estimatedContentTokens": 1357.89,
+        "pctChars": 28.76
+      },
+      "financial_rules": {
+        "chars": 336,
+        "bytes": 338,
+        "estimatedContentTokens": 88.42,
+        "pctChars": 1.87
+      },
+      "derived_metrics": {
+        "chars": 1232,
+        "bytes": 1232,
+        "estimatedContentTokens": 324.21,
+        "pctChars": 6.87
+      },
+      "metric_rules_and_bank_guidance": {
+        "chars": 621,
+        "bytes": 623,
+        "estimatedContentTokens": 163.42,
+        "pctChars": 3.46
+      },
+      "future_rules": {
+        "chars": 649,
+        "bytes": 649,
+        "estimatedContentTokens": 170.79,
+        "pctChars": 3.62
+      },
+      "narrative_rules": {
+        "chars": 876,
+        "bytes": 878,
+        "estimatedContentTokens": 230.53,
+        "pctChars": 4.88
+      },
+      "output_schema_and_instructions": {
+        "chars": 3014,
+        "bytes": 3014,
+        "estimatedContentTokens": 793.16,
+        "pctChars": 16.8
+      }
+    },
+    "bank_partial_three_evidence": {
+      "analyst_task": {
+        "chars": 254,
+        "bytes": 254,
+        "estimatedContentTokens": 66.84,
+        "pctChars": 1.49
+      },
+      "external_evidence": {
+        "chars": 2275,
+        "bytes": 2275,
+        "estimatedContentTokens": 598.68,
+        "pctChars": 13.37
+      },
+      "external_evidence_rules": {
+        "chars": 3180,
+        "bytes": 3184,
+        "estimatedContentTokens": 836.84,
+        "pctChars": 18.69
+      },
+      "intro_integrity": {
+        "chars": 335,
+        "bytes": 335,
+        "estimatedContentTokens": 88.16,
+        "pctChars": 1.97
+      },
+      "financial_projection": {
+        "chars": 3769,
+        "bytes": 3769,
+        "estimatedContentTokens": 991.84,
+        "pctChars": 22.15
+      },
+      "financial_rules": {
+        "chars": 336,
+        "bytes": 338,
+        "estimatedContentTokens": 88.42,
+        "pctChars": 1.98
+      },
+      "derived_metrics": {
+        "chars": 1008,
+        "bytes": 1008,
+        "estimatedContentTokens": 265.26,
+        "pctChars": 5.93
+      },
+      "metric_rules_and_bank_guidance": {
+        "chars": 1316,
+        "bytes": 1320,
+        "estimatedContentTokens": 346.32,
+        "pctChars": 7.74
+      },
+      "future_rules": {
+        "chars": 649,
+        "bytes": 649,
+        "estimatedContentTokens": 170.79,
+        "pctChars": 3.81
+      },
+      "narrative_rules": {
+        "chars": 876,
+        "bytes": 878,
+        "estimatedContentTokens": 230.53,
+        "pctChars": 5.15
+      },
+      "output_schema_and_instructions": {
+        "chars": 3014,
+        "bytes": 3014,
+        "estimatedContentTokens": 793.16,
+        "pctChars": 17.72
+      }
+    }
+  },
+  "projections": {
+    "corporate_partial_three_evidence": {
+      "company": {
+        "chars": 374,
+        "bytes": 374,
+        "estimatedContentTokens": 98.42,
+        "pctChars": 2.08
+      },
+      "market": {
+        "chars": 327,
+        "bytes": 327,
+        "estimatedContentTokens": 86.05,
+        "pctChars": 1.82
+      },
+      "current_statement": {
+        "chars": 1369,
+        "bytes": 1369,
+        "estimatedContentTokens": 360.26,
+        "pctChars": 7.63
+      },
+      "historical_statements": {
+        "chars": 1352,
+        "bytes": 1352,
+        "estimatedContentTokens": 355.79,
+        "pctChars": 7.54
+      },
+      "current_metrics": {
+        "chars": 249,
+        "bytes": 249,
+        "estimatedContentTokens": 65.53,
+        "pctChars": 1.39
+      },
+      "historical_metrics": {
+        "chars": 555,
+        "bytes": 555,
+        "estimatedContentTokens": 146.05,
+        "pctChars": 3.09
+      },
+      "provenance_metadata": {
+        "chars": 1989,
+        "bytes": 1989,
+        "estimatedContentTokens": 523.42,
+        "pctChars": 11.09
+      }
+    },
+    "bank_partial_three_evidence": {
+      "company": {
+        "chars": 348,
+        "bytes": 348,
+        "estimatedContentTokens": 91.58,
+        "pctChars": 2.05
+      },
+      "market": {
+        "chars": 326,
+        "bytes": 326,
+        "estimatedContentTokens": 85.79,
+        "pctChars": 1.92
+      },
+      "current_statement": {
+        "chars": 1409,
+        "bytes": 1409,
+        "estimatedContentTokens": 370.79,
+        "pctChars": 8.28
+      },
+      "historical_statements": {
+        "chars": 2,
+        "bytes": 2,
+        "estimatedContentTokens": 0.53,
+        "pctChars": 0.01
+      },
+      "current_metrics": {
+        "chars": 333,
+        "bytes": 333,
+        "estimatedContentTokens": 87.63,
+        "pctChars": 1.96
+      },
+      "historical_metrics": {
+        "chars": 365,
+        "bytes": 365,
+        "estimatedContentTokens": 96.05,
+        "pctChars": 2.15
+      },
+      "provenance_metadata": {
+        "chars": 1818,
+        "bytes": 1818,
+        "estimatedContentTokens": 478.42,
+        "pctChars": 10.69
+      }
+    }
+  },
+  "sectionHashes": {
+    "corporate_partial_no_evidence": {
+      "analyst_task": "f9ef8bd6c2812bed32bda4ab77baa349dfde717a6edbaa510b4c3b928dfeca64",
+      "intro_integrity": "21fa3ee5dcc724a77951101006b4f45b4f99a964cb5677d01c45f712f680097a",
+      "financial_rules": "b58d6d3b6717bb871cb2cfc1aa74c91943a439a17e8c22abe65fb30db0e448f5",
+      "metric_rules_and_bank_guidance": "853d3ded6ec8500cf8330339af6f463cc7d2f83d7ce2a8cb6c6fd3047a7b9c1d",
+      "future_rules": "02148afedd1c559feb44a71ac586ad798797d84dc151d2524f0732e76e52377b",
+      "narrative_rules": "aa58ab352f695424e4a38876db6c973f94fbd5d17cdbf3dacee0dc41974c37dc",
+      "output_schema_and_instructions": "61bb9956a7e379958bdf602b3f53747a2a068527be0c8eb166d4c853e47a248d"
+    },
+    "corporate_partial_three_evidence": {
+      "analyst_task": "20ac27f6ee268e8871ceca551f9952667d385ab515e4b63fd95c008fefced150",
+      "external_evidence": "5b0f026aea4b6268ec5e44b052be973d62178722afe67a76b7ae96c50fbba218",
+      "external_evidence_rules": "d5da04aae9cd4b46369f6a4eb7f48052a946ea71f77d294a389fc68ac3618afc",
+      "intro_integrity": "21fa3ee5dcc724a77951101006b4f45b4f99a964cb5677d01c45f712f680097a",
+      "financial_rules": "b58d6d3b6717bb871cb2cfc1aa74c91943a439a17e8c22abe65fb30db0e448f5",
+      "metric_rules_and_bank_guidance": "853d3ded6ec8500cf8330339af6f463cc7d2f83d7ce2a8cb6c6fd3047a7b9c1d",
+      "future_rules": "02148afedd1c559feb44a71ac586ad798797d84dc151d2524f0732e76e52377b",
+      "narrative_rules": "aa58ab352f695424e4a38876db6c973f94fbd5d17cdbf3dacee0dc41974c37dc",
+      "output_schema_and_instructions": "61bb9956a7e379958bdf602b3f53747a2a068527be0c8eb166d4c853e47a248d"
+    },
+    "bank_partial_three_evidence": {
+      "analyst_task": "0aea182652ecfcafb883e7b6a6004e1b08fa861fd34c7641168081a0def4b754",
+      "external_evidence": "5b0f026aea4b6268ec5e44b052be973d62178722afe67a76b7ae96c50fbba218",
+      "external_evidence_rules": "d5da04aae9cd4b46369f6a4eb7f48052a946ea71f77d294a389fc68ac3618afc",
+      "intro_integrity": "21fa3ee5dcc724a77951101006b4f45b4f99a964cb5677d01c45f712f680097a",
+      "financial_rules": "b58d6d3b6717bb871cb2cfc1aa74c91943a439a17e8c22abe65fb30db0e448f5",
+      "metric_rules_and_bank_guidance": "1883dffe0d00860110ee151e5f7c7606f4c901cb40f0cd1e77a5aa5e8da5d0a0",
+      "future_rules": "02148afedd1c559feb44a71ac586ad798797d84dc151d2524f0732e76e52377b",
+      "narrative_rules": "aa58ab352f695424e4a38876db6c973f94fbd5d17cdbf3dacee0dc41974c37dc",
+      "output_schema_and_instructions": "61bb9956a7e379958bdf602b3f53747a2a068527be0c8eb166d4c853e47a248d"
+    },
+    "corporate_complete_no_evidence": {
+      "analyst_task": "f9ef8bd6c2812bed32bda4ab77baa349dfde717a6edbaa510b4c3b928dfeca64",
+      "intro_integrity": "21fa3ee5dcc724a77951101006b4f45b4f99a964cb5677d01c45f712f680097a",
+      "financial_rules": "b58d6d3b6717bb871cb2cfc1aa74c91943a439a17e8c22abe65fb30db0e448f5",
+      "metric_rules_and_bank_guidance": "853d3ded6ec8500cf8330339af6f463cc7d2f83d7ce2a8cb6c6fd3047a7b9c1d",
+      "future_rules": "02148afedd1c559feb44a71ac586ad798797d84dc151d2524f0732e76e52377b",
+      "narrative_rules": "aa58ab352f695424e4a38876db6c973f94fbd5d17cdbf3dacee0dc41974c37dc",
+      "output_schema_and_instructions": "61bb9956a7e379958bdf602b3f53747a2a068527be0c8eb166d4c853e47a248d"
+    },
+    "corporate_five_year_history": {
+      "analyst_task": "20ac27f6ee268e8871ceca551f9952667d385ab515e4b63fd95c008fefced150",
+      "external_evidence": "5b0f026aea4b6268ec5e44b052be973d62178722afe67a76b7ae96c50fbba218",
+      "external_evidence_rules": "d5da04aae9cd4b46369f6a4eb7f48052a946ea71f77d294a389fc68ac3618afc",
+      "intro_integrity": "21fa3ee5dcc724a77951101006b4f45b4f99a964cb5677d01c45f712f680097a",
+      "financial_rules": "b58d6d3b6717bb871cb2cfc1aa74c91943a439a17e8c22abe65fb30db0e448f5",
+      "metric_rules_and_bank_guidance": "853d3ded6ec8500cf8330339af6f463cc7d2f83d7ce2a8cb6c6fd3047a7b9c1d",
+      "future_rules": "02148afedd1c559feb44a71ac586ad798797d84dc151d2524f0732e76e52377b",
+      "narrative_rules": "aa58ab352f695424e4a38876db6c973f94fbd5d17cdbf3dacee0dc41974c37dc",
+      "output_schema_and_instructions": "61bb9956a7e379958bdf602b3f53747a2a068527be0c8eb166d4c853e47a248d"
+    },
+    "corporate_large_financial_metadata": {
+      "analyst_task": "20ac27f6ee268e8871ceca551f9952667d385ab515e4b63fd95c008fefced150",
+      "external_evidence": "5b0f026aea4b6268ec5e44b052be973d62178722afe67a76b7ae96c50fbba218",
+      "external_evidence_rules": "d5da04aae9cd4b46369f6a4eb7f48052a946ea71f77d294a389fc68ac3618afc",
+      "intro_integrity": "21fa3ee5dcc724a77951101006b4f45b4f99a964cb5677d01c45f712f680097a",
+      "financial_rules": "b58d6d3b6717bb871cb2cfc1aa74c91943a439a17e8c22abe65fb30db0e448f5",
+      "metric_rules_and_bank_guidance": "853d3ded6ec8500cf8330339af6f463cc7d2f83d7ce2a8cb6c6fd3047a7b9c1d",
+      "future_rules": "02148afedd1c559feb44a71ac586ad798797d84dc151d2524f0732e76e52377b",
+      "narrative_rules": "aa58ab352f695424e4a38876db6c973f94fbd5d17cdbf3dacee0dc41974c37dc",
+      "output_schema_and_instructions": "61bb9956a7e379958bdf602b3f53747a2a068527be0c8eb166d4c853e47a248d"
+    },
+    "corporate_long_evidence_metadata": {
+      "analyst_task": "20ac27f6ee268e8871ceca551f9952667d385ab515e4b63fd95c008fefced150",
+      "external_evidence": "3fc802edb4cc8876c95963d907b67d114943d06fd384f3e4639ec56cec38ce4b",
+      "external_evidence_rules": "d5da04aae9cd4b46369f6a4eb7f48052a946ea71f77d294a389fc68ac3618afc",
+      "intro_integrity": "21fa3ee5dcc724a77951101006b4f45b4f99a964cb5677d01c45f712f680097a",
+      "financial_rules": "b58d6d3b6717bb871cb2cfc1aa74c91943a439a17e8c22abe65fb30db0e448f5",
+      "metric_rules_and_bank_guidance": "853d3ded6ec8500cf8330339af6f463cc7d2f83d7ce2a8cb6c6fd3047a7b9c1d",
+      "future_rules": "02148afedd1c559feb44a71ac586ad798797d84dc151d2524f0732e76e52377b",
+      "narrative_rules": "aa58ab352f695424e4a38876db6c973f94fbd5d17cdbf3dacee0dc41974c37dc",
+      "output_schema_and_instructions": "61bb9956a7e379958bdf602b3f53747a2a068527be0c8eb166d4c853e47a248d"
+    },
+    "corporate_duplicate_preselected_evidence": {
+      "analyst_task": "20ac27f6ee268e8871ceca551f9952667d385ab515e4b63fd95c008fefced150",
+      "external_evidence": "45253659f7082aee83787fbb4d06b2b8cd89cc45592028dac3060161fbedcd5e",
+      "external_evidence_rules": "d5da04aae9cd4b46369f6a4eb7f48052a946ea71f77d294a389fc68ac3618afc",
+      "intro_integrity": "21fa3ee5dcc724a77951101006b4f45b4f99a964cb5677d01c45f712f680097a",
+      "financial_rules": "b58d6d3b6717bb871cb2cfc1aa74c91943a439a17e8c22abe65fb30db0e448f5",
+      "metric_rules_and_bank_guidance": "853d3ded6ec8500cf8330339af6f463cc7d2f83d7ce2a8cb6c6fd3047a7b9c1d",
+      "future_rules": "02148afedd1c559feb44a71ac586ad798797d84dc151d2524f0732e76e52377b",
+      "narrative_rules": "aa58ab352f695424e4a38876db6c973f94fbd5d17cdbf3dacee0dc41974c37dc",
+      "output_schema_and_instructions": "61bb9956a7e379958bdf602b3f53747a2a068527be0c8eb166d4c853e47a248d"
+    }
+  }
+}

@@ -1,13 +1,22 @@
+import { diagnostic, diagnosticNow, diagnosticElapsed, diagnosticReason, diagnosticValidationFailure } from "../utils/diagnostics.js";
 import { Annotation, END, START, StateGraph } from "@langchain/langgraph";
 import { generateJsonWithGroq, workflowStorage } from "../services/groqService.js";
 import { buildAnalysisPrompt } from "../prompts/researchPrompts.js";
 import { AppError } from "../utils/appError.js";
+import { logger } from "../utils/logger.js";
 import {
   CombinedAnalysisSchema,
   FinalResearchOutputSchema,
+  prepareInitialNodeOutput,
   validateNodeOutput
 } from "../schemas/researchSchemas.js";
 import { buildVerifiedFacts } from "../utils/researchIntegrity.js";
+import {
+  assertResearchFinancialReadiness,
+  assertFinancialDataMatchesResolution
+} from "../services/financialDataService.js";
+import { calculateFinancialMetrics } from "../services/financialMetricsService.js";
+import { normalizeTickerInput } from "../services/companyResolution/companyNameNormalizer.js";
 
 export const WORKFLOW_TIMEOUT_MS = 45000;
 
@@ -35,6 +44,7 @@ export const REASONING_EFFORT = "low";
 const GraphState = Annotation.Root({
   company: Annotation(),
   ticker: Annotation(),
+  resolution: Annotation(),
   financialData: Annotation(),
   financialMetrics: Annotation(),
   externalResearch: Annotation(),
@@ -116,6 +126,13 @@ Describe the financial implication qualitatively instead
 Return the same JSON structure with all requested fields.
 `.trim();
 
+const EVENT_STATUS_CORRECTION_PROMPT = `
+CORRECTION REQUIRED:
+Remove definitive external event assertions from every narrative field, even if evidence appears to confirm them.
+Omit governance claims. Discuss business risks or hypothetical situations.
+Return the same JSON structure with all requested fields.
+`.trim();
+
 const isValidationError = (error) => {
   if (!(error instanceof AppError) || error.statusCode !== 502) {
     return false;
@@ -123,12 +140,14 @@ const isValidationError = (error) => {
   return (
     error.code === "JSON_EXTRACTION_FAILED" ||
     error.code === "SCHEMA_VALIDATION_FAILED" ||
-    error.code === "UNSUPPORTED_FINANCIAL_CLAIM"
+    error.code === "UNSUPPORTED_FINANCIAL_CLAIM" ||
+    error.code === "UNSUPPORTED_EVENT_STATUS_CLAIM"
   );
 };
 
 const assertWithinDeadline = () => {
   const context = workflowStorage.getStore();
+  context?.requestDeadline?.assertActive();
   if (context?.deadline && Date.now() >= context.deadline) {
     throw new AppError("AI research request timed out. Please try again.", 504, "REQUEST_TIMEOUT");
   }
@@ -149,6 +168,14 @@ const diagnosticErrorType = (error) =>
     ? error.code ?? `APP_ERROR_${error.statusCode}`
     : error?.code ?? error?.name ?? "UNKNOWN_ERROR";
 
+const safeWorkflowLog = (level, event, meta) => {
+  try {
+    logger[level](event, meta);
+  } catch {
+    // Logging failures must never alter workflow execution.
+  }
+};
+
 export const executeNodeWithValidationRetry = async ({
   promptBuilder,
   schema,
@@ -159,46 +186,81 @@ export const executeNodeWithValidationRetry = async ({
 }) => {
   const diagnosticLabel = NODE_LOG_LABELS[nodeName] ?? nodeName;
   const diagnosticStartedAt = Date.now();
-  console.log(`[${diagnosticLabel}] START`);
+  safeWorkflowLog("info", "workflow_node_started", { node: diagnosticLabel });
+
+  assertWithinDeadline();
+
+  const verifiedFacts = buildVerifiedFacts(state.financialData, state.financialMetrics);
+  const initialPrompt = promptBuilder(state);
+  // One shared options object guarantees the validation retry runs under the
+  // exact same Groq options (completion budget and reasoning effort) as the
+  // initial attempt. Omitted values leave the request unchanged.
+  const groqOptions = {
+    ...(completionBudget == null ? {} : { maxCompletionTokens: completionBudget }),
+    ...(reasoningEffort == null ? {} : { reasoningEffort })
+  };
+
+  let validationStarted;
   try {
-    assertWithinDeadline();
+    const result = await generateJsonWithGroq(initialPrompt, groqOptions);
+    validationStarted = diagnosticNow();
+    const initial = prepareInitialNodeOutput(schema, result, nodeName, {
+      verifiedFacts,
+      externalResearch: state.externalResearch
+    }, assertWithinDeadline);
+    if (initial.error) throw initial.error;
+    diagnostic("research_validation", { stage: "output", outcome: "success", durationMs: diagnosticElapsed(validationStarted) });
+    safeWorkflowLog("info", "workflow_node_completed", {
+      node: diagnosticLabel,
+      elapsedMs: Math.max(0, Date.now() - diagnosticStartedAt),
+      validationRetried: false
+    });
+    return initial.draft;
+  } catch (error) {
+    if (validationStarted !== undefined) diagnosticValidationFailure("output", error, diagnosticElapsed(validationStarted));
+    if (!isValidationError(error)) {
+      throw error;
+    }
 
-    const verifiedFacts = buildVerifiedFacts(state.financialData, state.financialMetrics);
-    const initialPrompt = promptBuilder(state);
-    // One shared options object guarantees the validation retry runs under the
-    // exact same Groq options (completion budget and reasoning effort) as the
-    // initial attempt. Omitted values leave the request unchanged.
-    const groqOptions = {
-      ...(completionBudget == null ? {} : { maxCompletionTokens: completionBudget }),
-      ...(reasoningEffort == null ? {} : { reasoningEffort })
-    };
+    safeWorkflowLog("warn", "workflow_validation_retry", {
+      node: diagnosticLabel,
+      errorCode: diagnosticErrorType(error)
+    });
 
-    try {
-      const result = await generateJsonWithGroq(initialPrompt, groqOptions);
-      const validated = validateNodeOutput(schema, result, nodeName, { verifiedFacts });
-      console.log(`[${diagnosticLabel}] SUCCESS elapsedMs=${Date.now() - diagnosticStartedAt}`);
-      return validated;
-    } catch (error) {
-      if (!isValidationError(error)) {
-        throw error;
-      }
-
-      const correctionInstruction =
-        error.code === "UNSUPPORTED_FINANCIAL_CLAIM"
-          ? INTEGRITY_CORRECTION_PROMPT
+    const correctionInstruction =
+      error.code === "UNSUPPORTED_FINANCIAL_CLAIM"
+        ? INTEGRITY_CORRECTION_PROMPT
+        : error.code === "UNSUPPORTED_EVENT_STATUS_CLAIM"
+          ? EVENT_STATUS_CORRECTION_PROMPT
           : SCHEMA_CORRECTION_PROMPT;
 
-      assertWithinDeadline();
+    assertWithinDeadline();
 
-      const retryPrompt = `${initialPrompt}\n\n${correctionInstruction}`;
-      const retryResult = await generateJsonWithGroq(retryPrompt, groqOptions);
-      const validated = validateNodeOutput(schema, retryResult, nodeName, { verifiedFacts });
-      console.log(`[${diagnosticLabel}] SUCCESS elapsedMs=${Date.now() - diagnosticStartedAt}`);
-      return validated;
+    const retryPrompt = `${initialPrompt}\n\n${correctionInstruction}`;
+    let retryResult;
+    try { retryResult = await generateJsonWithGroq(retryPrompt, groqOptions); }
+    catch (retryError) {
+      if (retryError?.code === "GROQ_TPM_CAPACITY_EXCEEDED") retryError.capacityPhase = "validation_correction";
+      throw retryError;
     }
-  } catch (error) {
-    console.log(`[${diagnosticLabel}] ERROR type=${diagnosticErrorType(error)} elapsedMs=${Date.now() - diagnosticStartedAt}`);
-    throw error;
+    let validated;
+    try {
+      validated = validateNodeOutput(schema, retryResult, nodeName, {
+        verifiedFacts,
+        externalResearch: state.externalResearch
+      });
+    } catch (correctionError) {
+      if (correctionError?.code === "UNSUPPORTED_FINANCIAL_CLAIM") {
+        diagnosticValidationFailure("correction", correctionError);
+      }
+      throw correctionError;
+    }
+    safeWorkflowLog("info", "workflow_node_completed", {
+      node: diagnosticLabel,
+      elapsedMs: Math.max(0, Date.now() - diagnosticStartedAt),
+      validationRetried: true
+    });
+    return validated;
   }
 };
 
@@ -219,6 +281,139 @@ export const analysisNode = async (state) => {
   });
 };
 
+const workflowBoundaryError = (message, statusCode = 400, code = "WORKFLOW_INPUT_INVALID") =>
+  new AppError(message, statusCode, code);
+
+const isPlainObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+
+const valuesMatch = (expected, actual) => {
+  if (expected === actual) return true;
+  if (typeof expected !== typeof actual || expected === null || actual === null) return false;
+  if (Array.isArray(expected)) {
+    return Array.isArray(actual) && expected.length === actual.length && expected.every((value, index) => valuesMatch(value, actual[index]));
+  }
+  if (typeof expected === "object") {
+    const expectedKeys = Object.keys(expected);
+    const actualKeys = Object.keys(actual);
+    return expectedKeys.length === actualKeys.length && expectedKeys.every((key) =>
+      Object.hasOwn(actual, key) && valuesMatch(expected[key], actual[key])
+    );
+  }
+  return false;
+};
+
+/**
+ * Validates the complete, already-resolved workflow contract before LangGraph
+ * can invoke the AI analysis node. Directory verification and provider
+ * verification are deliberately separate: a direct ticker may proceed only
+ * when its provider identity and complete financial data are independently
+ * verified, without being treated as directory coverage.
+ */
+export const validateWorkflowInputs = ({
+  company,
+  ticker,
+  resolution,
+  financialData,
+  financialMetrics
+}) => {
+  if (typeof company !== "string" || !company.trim()) {
+    throw workflowBoundaryError("Workflow requires a non-empty company identity.");
+  }
+
+  if (!isPlainObject(resolution)) {
+    throw workflowBoundaryError(
+      "Workflow requires a resolved, unambiguous company identity.",
+      400,
+      "COMPANY_RESOLUTION_REQUIRED"
+    );
+  }
+
+  const directoryVerified = resolution.directoryVerified === true || resolution.verified === true;
+  const resolutionStatus = resolution.status;
+  if (resolutionStatus === "AMBIGUOUS" || resolutionStatus === "UNRESOLVED") {
+    throw workflowBoundaryError(
+      "Workflow cannot start with an ambiguous or unresolved company identity.",
+      resolutionStatus === "AMBIGUOUS" ? 409 : 400,
+      resolutionStatus === "AMBIGUOUS" ? "AMBIGUOUS_COMPANY" : "COMPANY_RESOLUTION_REQUIRED"
+    );
+  }
+
+  if (
+    (directoryVerified && resolutionStatus !== "ACTIVE") ||
+    (!directoryVerified && resolutionStatus !== "UNVERIFIED_DIRECT_TICKER")
+  ) {
+    throw workflowBoundaryError(
+      "Workflow requires an active directory resolution or an explicitly provider-verified direct ticker.",
+      400,
+      "COMPANY_RESOLUTION_UNVERIFIED"
+    );
+  }
+
+  if (resolution.providerVerified === false) {
+    throw workflowBoundaryError(
+      "Workflow requires successful financial-provider identity verification.",
+      502,
+      "PROVIDER_IDENTITY_UNVERIFIED"
+    );
+  }
+
+  const resolvedTicker = normalizeTickerInput(resolution.ticker);
+  const suppliedTicker = normalizeTickerInput(ticker);
+  if (!resolvedTicker || !suppliedTicker || resolvedTicker !== suppliedTicker) {
+    throw workflowBoundaryError(
+      "Workflow ticker does not match the resolved company listing.",
+      502,
+      "PROVIDER_IDENTITY_MISMATCH"
+    );
+  }
+
+  if (directoryVerified && (typeof resolution.canonicalName !== "string" || !resolution.canonicalName.trim())) {
+    throw workflowBoundaryError(
+      "Directory verification requires a canonical company identity.",
+      400,
+      "COMPANY_RESOLUTION_REQUIRED"
+    );
+  }
+
+  // Reuse the existing completeness policy before any metrics or AI work.
+  assertResearchFinancialReadiness(financialData);
+  assertFinancialDataMatchesResolution(financialData, {
+    ...resolution,
+    directoryVerified,
+    ticker: resolvedTicker
+  });
+
+  if (!isPlainObject(financialMetrics)) {
+    throw workflowBoundaryError(
+      "Workflow requires financial metrics derived from the supplied financial data.",
+      502,
+      "FINANCIAL_METRICS_INVALID"
+    );
+  }
+
+  const derivedMetrics = calculateFinancialMetrics(financialData);
+  if (
+    !isPlainObject(financialMetrics.current) ||
+    !Array.isArray(financialMetrics.annual) ||
+    !valuesMatch(derivedMetrics.current, financialMetrics.current) ||
+    !valuesMatch(derivedMetrics.annual, financialMetrics.annual)
+  ) {
+    throw workflowBoundaryError(
+      "Supplied financial metrics are invalid or are not derived from the supplied financial data.",
+      502,
+      "FINANCIAL_METRICS_INVALID"
+    );
+  }
+
+  return {
+    company: company.trim(),
+    ticker: resolvedTicker,
+    resolution,
+    financialData,
+    financialMetrics
+  };
+};
+
 export const workflow = new StateGraph(GraphState)
   .addNode("analysis_step", analysisNode)
   .addEdge(START, "analysis_step")
@@ -228,23 +423,40 @@ export const workflow = new StateGraph(GraphState)
 export const runInvestmentResearchWorkflow = async ({
   company,
   ticker,
+  resolution,
   financialData,
   financialMetrics,
-  externalResearch
+  externalResearch,
+  requestDeadline = null
 }) => {
-  if (typeof company !== "string" || !company.trim()) {
-    throw new AppError("'company' is required and must be a non-empty string.", 400);
-  }
+  requestDeadline?.assertActive();
+  const validationStarted = diagnosticNow();
+  let validatedInputs;
+  try {
+  validatedInputs = validateWorkflowInputs({
+    company,
+    ticker,
+    resolution,
+    financialData,
+    financialMetrics
+  });
 
-  const trimmedCompany = company.trim();
-  const deadline = Date.now() + WORKFLOW_TIMEOUT_MS;
+  diagnostic("research_validation", { stage: "input", outcome: "success", durationMs: diagnosticElapsed(validationStarted) });
+  } catch (error) { diagnostic("research_validation", { stage: "input", outcome: "failure", reason: diagnosticReason(error), durationMs: diagnosticElapsed(validationStarted) }); throw error; }
 
-  return workflowStorage.run({ deadline }, async () => {
+  const trimmedCompany = validatedInputs.company;
+  const workflowStartedAt = Date.now();
+  const deadline = Math.min(workflowStartedAt + WORKFLOW_TIMEOUT_MS,
+    requestDeadline ? workflowStartedAt + requestDeadline.remainingMs() : Infinity);
+  safeWorkflowLog("info", "workflow_started", {});
+
+  return workflowStorage.run({ deadline, requestDeadline }, async () => {
     const initialState = {
       company: trimmedCompany,
-      ticker: ticker,
-      financialData: financialData,
-      financialMetrics: financialMetrics,
+      ticker: validatedInputs.ticker,
+      resolution: validatedInputs.resolution,
+      financialData: validatedInputs.financialData,
+      financialMetrics: validatedInputs.financialMetrics,
       externalResearch: externalResearch ?? null,
       overview: "",
       industry: "",
@@ -261,28 +473,45 @@ export const runInvestmentResearchWorkflow = async ({
       reasoning: ""
     };
 
-    const result = await workflow.invoke(initialState);
+    let validatingFinalOutput = false;
+    try {
+      const result = await workflow.invoke(initialState);
 
-    const finalResult = validateNodeOutput(FinalResearchOutputSchema, result, "workflow pipeline");
+      validatingFinalOutput = true;
+      const finalResult = validateNodeOutput(FinalResearchOutputSchema, result, "workflow pipeline", {
+        verifiedFacts: buildVerifiedFacts(validatedInputs.financialData, validatedInputs.financialMetrics),
+        externalResearch: externalResearch ?? null
+      });
+      diagnostic("research_validation", { stage: "final", outcome: "success" });
 
-    return {
-      company: finalResult.company,
-      ticker: result?.ticker,
-      financialData: result?.financialData,
-      financialMetrics: result?.financialMetrics,
-      overview: finalResult.overview,
-      industry: finalResult.industry,
-      investmentThesis: finalResult.investmentThesis,
-      fundamentalAssessment: finalResult.fundamentalAssessment,
-      strengths: finalResult.strengths,
-      risks: finalResult.risks,
-      keyCatalysts: finalResult.keyCatalysts,
-      keyConcerns: finalResult.keyConcerns,
-      bullCase: finalResult.bullCase,
-      bearCase: finalResult.bearCase,
-      recommendation: finalResult.recommendation,
-      confidence: finalResult.confidence,
-      reasoning: finalResult.reasoning
-    };
+      safeWorkflowLog("info", "workflow_completed", {
+        durationMs: Math.max(0, Date.now() - workflowStartedAt)
+      });
+
+      return {
+        company: validatedInputs.company,
+        ticker: validatedInputs.ticker,
+        financialData: validatedInputs.financialData,
+        financialMetrics: validatedInputs.financialMetrics,
+        overview: finalResult.overview,
+        industry: finalResult.industry,
+        investmentThesis: finalResult.investmentThesis,
+        fundamentalAssessment: finalResult.fundamentalAssessment,
+        strengths: finalResult.strengths,
+        risks: finalResult.risks,
+        keyCatalysts: finalResult.keyCatalysts,
+        keyConcerns: finalResult.keyConcerns,
+        bullCase: finalResult.bullCase,
+        bearCase: finalResult.bearCase,
+        reasoning: finalResult.reasoning
+      };
+    } catch (error) {
+      if (validatingFinalOutput) diagnosticValidationFailure("final", error);
+      safeWorkflowLog("error", "workflow_failed", {
+        durationMs: Math.max(0, Date.now() - workflowStartedAt),
+        errorCode: diagnosticErrorType(error)
+      });
+      throw error;
+    }
   });
 };

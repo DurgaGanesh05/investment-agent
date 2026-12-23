@@ -6,18 +6,25 @@
   "scripts": {
     "dev": "nodemon src/server.js",
     "start": "node src/server.js",
-    "test": "node test_suite.js"
+    "test": "node tests/run-offline.cjs",
+    "test:live:indianapi": "node live/liveSmokeRunner.js --provider=indianapi",
+    "test:live:groq": "node live/liveSmokeRunner.js --provider=groq",
+    "test:live": "node live/liveSmokeRunner.js --provider=all"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "type": "module",
+  "engines": {
+    "node": ">=24.17.0 <25"
+  },
   "dependencies": {
     "@langchain/langgraph": "^1.4.7",
     "cors": "^2.8.6",
     "dotenv": "^17.4.2",
     "express": "^5.2.1",
     "groq-sdk": "^1.3.0",
+    "yahoo-finance2": "4.0.6",
     "zod": "^4.6.1"
   },
   "devDependencies": {

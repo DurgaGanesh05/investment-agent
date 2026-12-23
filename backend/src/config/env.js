@@ -3,6 +3,19 @@ import dotenv from "dotenv";
 dotenv.config();
 
 const DEFAULT_FINANCIAL_CACHE_TTL_MS = 3600000;
+const DEFAULT_EXTERNAL_RESEARCH_NEWS_MAX_AGE_DAYS = 90;
+const DEFAULT_EXTERNAL_RESEARCH_FINANCE_MAX_AGE_DAYS = 365;
+const DEFAULT_EXTERNAL_RESEARCH_MIN_RELEVANCE_SCORE = 0.35;
+
+const parsePositiveIntWithDefault = (rawValue, defaultValue) => {
+  const parsed = Number.parseInt(rawValue ?? String(defaultValue), 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : defaultValue;
+};
+
+const parseUnitScoreWithDefault = (rawValue, defaultValue) => {
+  const parsed = Number.parseFloat(rawValue ?? String(defaultValue));
+  return Number.isFinite(parsed) && parsed > 0 && parsed <= 1 ? parsed : defaultValue;
+};
 
 const port = Number.parseInt(process.env.PORT ?? "3000", 10);
 
@@ -10,21 +23,52 @@ if (Number.isNaN(port) || port <= 0) {
   throw new Error("Invalid PORT environment variable. It must be a positive number.");
 }
 
-const parsedFinancialCacheTtlMs = Number.parseInt(
-  process.env.FINANCIAL_CACHE_TTL_MS ?? String(DEFAULT_FINANCIAL_CACHE_TTL_MS),
-  10
+export const parseTrustProxy = (rawValue) => {
+  if (rawValue === undefined || rawValue === null) {
+    return false;
+  }
+
+  if (typeof rawValue !== "string") {
+    throw new Error("Invalid TRUST_PROXY environment variable. Expected 'false', '0', or an integer from 1 to 5.");
+  }
+
+  const normalized = rawValue.trim().toLowerCase();
+  if (normalized === "false" || normalized === "0") {
+    return false;
+  }
+
+  if (/^[1-5]$/.test(normalized)) {
+    return Number.parseInt(normalized, 10);
+  }
+
+  throw new Error("Invalid TRUST_PROXY environment variable. Expected 'false', '0', or an integer from 1 to 5.");
+};
+
+const trustProxy = parseTrustProxy(process.env.TRUST_PROXY);
+
+const financialCacheTtlMs = parsePositiveIntWithDefault(
+  process.env.FINANCIAL_CACHE_TTL_MS,
+  DEFAULT_FINANCIAL_CACHE_TTL_MS
 );
-const financialCacheTtlMs =
-  Number.isFinite(parsedFinancialCacheTtlMs) && parsedFinancialCacheTtlMs > 0
-    ? parsedFinancialCacheTtlMs
-    : DEFAULT_FINANCIAL_CACHE_TTL_MS;
+const externalResearchNewsMaxAgeDays = parsePositiveIntWithDefault(
+  process.env.EXTERNAL_RESEARCH_NEWS_MAX_AGE_DAYS,
+  DEFAULT_EXTERNAL_RESEARCH_NEWS_MAX_AGE_DAYS
+);
+const externalResearchFinanceMaxAgeDays = parsePositiveIntWithDefault(
+  process.env.EXTERNAL_RESEARCH_FINANCE_MAX_AGE_DAYS,
+  DEFAULT_EXTERNAL_RESEARCH_FINANCE_MAX_AGE_DAYS
+);
+const externalResearchMinRelevanceScore = parseUnitScoreWithDefault(
+  process.env.EXTERNAL_RESEARCH_MIN_RELEVANCE_SCORE,
+  DEFAULT_EXTERNAL_RESEARCH_MIN_RELEVANCE_SCORE
+);
 
 export const validateProductionConfiguration = (configuration) => {
   if (configuration?.nodeEnv !== "production") {
     return;
   }
 
-  const missing = ["GROQ_API_KEY", "FMP_API_KEY"].filter(
+  const missing = ["GROQ_API_KEY", "INDIANAPI_API_KEY"].filter(
     (key) => typeof configuration[key] !== "string" || !configuration[key].trim()
   );
   if (missing.length > 0) {
@@ -35,17 +79,23 @@ export const validateProductionConfiguration = (configuration) => {
 const configuration = {
   nodeEnv: process.env.NODE_ENV ?? "development",
   port,
+  trustProxy,
   groqApiKey: process.env.GROQ_API_KEY ?? "",
   groqModel: process.env.GROQ_MODEL ?? "openai/gpt-oss-120b",
-  fmpApiKey: process.env.FMP_API_KEY ?? "",
+  indianApiApiKey: process.env.INDIANAPI_API_KEY ?? "",
+  indianApiBaseUrl: (process.env.INDIANAPI_BASE_URL ?? "https://stock.indianapi.in").replace(/\/+$/, ""),
   tavilyApiKey: process.env.TAVILY_API_KEY ?? "",
-  financialCacheTtlMs
+  yahooSupplementaryEnabled: process.env.YAHOO_SUPPLEMENTARY_ENABLED === "true",
+  financialCacheTtlMs,
+  externalResearchNewsMaxAgeDays,
+  externalResearchFinanceMaxAgeDays,
+  externalResearchMinRelevanceScore
 };
 
 validateProductionConfiguration({
   ...configuration,
   GROQ_API_KEY: configuration.groqApiKey,
-  FMP_API_KEY: configuration.fmpApiKey
+  INDIANAPI_API_KEY: configuration.indianApiApiKey
 });
 
 export const env = configuration;

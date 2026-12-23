@@ -1,0 +1,15 @@
+# Verified identity reuse
+
+An exact trimmed input and keyed fingerprint of the active IndianAPI base URL, credential and financial TTL select an identity-only association. No credential, raw provider payload, financial statement or qualitative evidence is stored in this index. It has a 256-entry LRU limit. Its lifetime is bounded by the original verified financial cache entry; reads do not extend that entry's expiry. Replacing, evicting, expiring or clearing that entry invalidates the association. Configuration changes select a different association, and admission checks that configuration did not change during acquisition.
+
+Admission requires a provider-verified identity, the exact current production-provider financial snapshot, identity agreement, and the existing financial completeness policy. Hits recheck the financial snapshot and return independent copies. A hit returns that snapshot directly; it cannot authorize a fresh provider fetch, create a verified-stock capability, or bypass the normal resolution and verification required after a miss. Separate inputs and NSE/BSE listings remain separate associations.
+
+A bounded in-flight table shares resolution of equivalent cold requests, including requests arriving through the financial endpoint outside the existing research-context in-flight boundary. Each caller receives its own resolution copy and independently validates the branded verified-stock capability and financial data. Failures are removed and are never negative-cached. The in-flight table is capped at 64; excess requests proceed without sharing. Neither this index nor the in-flight table is distributed across processes. Research-context expiry may still require new qualitative searches and every report retains independent Groq capacity admission.
+
+Production financial snapshot and in-flight keys now use the same private process-local configuration binding, and branded verified-stock capabilities are bound to that configuration. Multi-step resolution checks its original binding at each provider call and before reuse; an incompatible configuration change fails closed. None of the private binding values is returned or logged.
+
+## F15 financial acquisition isolation
+
+The financial cache still uses one verified snapshot generation per provider configuration and exchange-qualified ticker. Concurrent financial acquisitions coalesce only when their effective lookup name, expected resolution, verified payload data and TTL agree. A caller-specific acquisition or identity failure cannot reject a differently configured waiter for the same ticker. Rejected work is removed independently. If separate acquisitions succeed while the same cache generation is live, the later completion rechecks that generation against its caller before reuse. Every consumer receives an independent snapshot copy.
+
+Different lookup inputs may perform separate acquisition work. Equivalent callers still share an actual provider or normalization failure and may retry manually after it settles. No automatic fallback retry was added. Each HTTP consumer retains its independent cancellation and request deadline.

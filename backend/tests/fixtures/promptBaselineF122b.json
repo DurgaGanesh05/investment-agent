@@ -1,0 +1,14 @@
+{
+  "provenance": "F-12.2B accepted synthetic measurements; existing production estimator, 1600 completion reservation",
+  "rows": [
+    { "id": "corporate_partial_no_evidence", "inputEstimate": 3232, "reservation": 4832, "financialProjectionChars": 4816, "derivedMetricsChars": 1232 },
+    { "id": "corporate_partial_three_evidence", "inputEstimate": 4641, "reservation": 6241, "financialProjectionChars": 4816, "derivedMetricsChars": 1232 },
+    { "id": "bank_partial_three_evidence", "inputEstimate": 4403, "reservation": 6003, "financialProjectionChars": 3453, "derivedMetricsChars": 1008 },
+    { "id": "corporate_complete_no_evidence", "inputEstimate": 2665, "reservation": 4265, "financialProjectionChars": 3060, "derivedMetricsChars": 833 },
+    { "id": "corporate_five_year_history", "inputEstimate": 5106, "reservation": 6706, "financialProjectionChars": 6186, "derivedMetricsChars": 1630 },
+    { "id": "corporate_large_financial_metadata", "inputEstimate": 5103, "reservation": 6703, "financialProjectionChars": 6175, "derivedMetricsChars": 1630 },
+    { "id": "corporate_long_evidence_metadata", "inputEstimate": 5749, "reservation": 7349, "financialProjectionChars": 6186, "derivedMetricsChars": 1630 },
+    { "id": "corporate_duplicate_preselected_evidence", "inputEstimate": 4641, "reservation": 6241, "financialProjectionChars": 4816, "derivedMetricsChars": 1232 },
+    { "id": "actual_validation_retry", "inputEstimate": 4683, "reservation": 6283 }
+  ]
+}

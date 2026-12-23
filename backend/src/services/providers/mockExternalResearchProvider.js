@@ -30,14 +30,16 @@ export class MockExternalResearchProvider {
           url: "https://example.com/research-one",
           domain: "example.com",
           content: "Synthetic external research context for deterministic testing.",
-          relevanceScore: 0.92
+          relevanceScore: 0.92,
+          publishedDate: null
         },
         {
           title: "Synthetic research result two",
           url: "https://example.com/research-two",
           domain: "example.com",
           content: "Another deterministic external research result.",
-          relevanceScore: 0.81
+          relevanceScore: 0.81,
+          publishedDate: null
         }
       ],
       metadata: {

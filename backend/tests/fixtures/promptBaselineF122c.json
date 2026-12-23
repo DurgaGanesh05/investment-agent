@@ -1,0 +1,67 @@
+{
+  "provenance": "F-12.2C offline production builder and conservative estimator; SHA-256 records exact synthetic projected JSON",
+  "completionReservation": 1600,
+  "rows": [
+    {
+      "id": "corporate_partial_no_evidence",
+      "inputEstimate": 2365,
+      "reservation": 3965,
+      "financialSha256": "c20251f37b8c89ffdd700a00dd910657a20e699351accca698a01e9bdf0a71a2",
+      "derivedMetricsSha256": "4ab93c0f3f38b5fb3733aab3b3d8098d6512c2572f5efe13018dd83d3422d581"
+    },
+    {
+      "id": "corporate_partial_three_evidence",
+      "inputEstimate": 3337,
+      "reservation": 4937,
+      "financialSha256": "c20251f37b8c89ffdd700a00dd910657a20e699351accca698a01e9bdf0a71a2",
+      "derivedMetricsSha256": "4ab93c0f3f38b5fb3733aab3b3d8098d6512c2572f5efe13018dd83d3422d581"
+    },
+    {
+      "id": "bank_partial_three_evidence",
+      "inputEstimate": 3057,
+      "reservation": 4657,
+      "financialSha256": "e56cbe082075aa90e451bb71864413dd832e0216daa9592fa2021e826d9669dc",
+      "derivedMetricsSha256": "be41c9c9bf753f146085172bc79754c939dc5e08473806211ba89116433ae267"
+    },
+    {
+      "id": "corporate_complete_no_evidence",
+      "inputEstimate": 1798,
+      "reservation": 3398,
+      "financialSha256": "b688371499b29467283c75a9ccea9715e1e0e52d9e1d52a7be2aed0dc9901022",
+      "derivedMetricsSha256": "fa7391c2467856e56a51e08cb8682ad79cc90a407987a8372e3227aab4a90ef0"
+    },
+    {
+      "id": "corporate_five_year_history",
+      "inputEstimate": 3802,
+      "reservation": 5402,
+      "financialSha256": "9ec5148d0e00487369ed695bd7d703abd4274c4f4d34155285f6e72f184246be",
+      "derivedMetricsSha256": "70f58382df57fec376a42a2e2ee9a75e72aab7b1239c100470ff9988b053ab5c"
+    },
+    {
+      "id": "corporate_large_financial_metadata",
+      "inputEstimate": 3799,
+      "reservation": 5399,
+      "financialSha256": "e601ec8669859b4263ed148948a87e433f60bdd1c805369a371998eaed99e0a9",
+      "derivedMetricsSha256": "70f58382df57fec376a42a2e2ee9a75e72aab7b1239c100470ff9988b053ab5c"
+    },
+    {
+      "id": "corporate_long_evidence_metadata",
+      "inputEstimate": 4446,
+      "reservation": 6046,
+      "financialSha256": "9ec5148d0e00487369ed695bd7d703abd4274c4f4d34155285f6e72f184246be",
+      "derivedMetricsSha256": "70f58382df57fec376a42a2e2ee9a75e72aab7b1239c100470ff9988b053ab5c"
+    },
+    {
+      "id": "corporate_duplicate_preselected_evidence",
+      "inputEstimate": 3337,
+      "reservation": 4937,
+      "financialSha256": "c20251f37b8c89ffdd700a00dd910657a20e699351accca698a01e9bdf0a71a2",
+      "derivedMetricsSha256": "4ab93c0f3f38b5fb3733aab3b3d8098d6512c2572f5efe13018dd83d3422d581"
+    },
+    {
+      "id": "actual_validation_retry",
+      "inputEstimate": 3380,
+      "reservation": 4980
+    }
+  ]
+}

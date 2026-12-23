@@ -14,6 +14,13 @@
  *   validateFinancialCandidates(candidatesOrText, facts) → FinancialValidationResult
  */
 
+import {
+  isBalRecordEligible,
+  resolveBalReportingBasis,
+  selectBestBalRecordForDate,
+  selectNewestBalPeriod
+} from "../services/financial/balPeriodSelector.js";
+
 // ---------------------------------------------------------------------------
 // Fact-type definitions
 // ---------------------------------------------------------------------------
@@ -24,20 +31,49 @@
  */
 const FACT_TYPE_MAP = {
   // currency – large-magnitude dollar values
-  price: "currency",
   marketCap: "currency",
   revenue: "currency",
+  grossProfit: "currency",
+  operatingIncome: "currency",
+  interestIncomeBank: "currency",
+  nonInterestIncomeBank: "currency",
+  totalInterestExpense: "currency",
+  netInterestIncome: "currency",
+  netInterestIncAfterLoanLossProv: "currency",
+  loanLossProvision: "currency",
+  nonInterestExpenseBank: "currency",
+  bankingOperatingIncome: "currency",
   netIncome: "currency",
   totalAssets: "currency",
   totalLiabilities: "currency",
+  totalShareholderEquity: "currency",
   cashAndEquivalents: "currency",
+  totalDebt: "currency",
+  operatingCashFlow: "currency",
+  capitalExpenditures: "currency",
+  freeCashFlow: "currency",
+  workingCapital: "currency",
   // perShare – small-magnitude dollar values
+  price: "perShare",
   eps: "perShare",
+  // shares – share counts
+  dilutedShares: "shares",
   // ratio – decimal proportions (0–1 range, or percentage form)
   netProfitMargin: "ratio",
   returnOnAssets: "ratio",
   liabilityToAssetRatio: "ratio",
   cashToLiabilityRatio: "ratio",
+  debtToEquityRatio: "ratio",
+  operatingCashFlowToNetIncome: "ratio",
+  freeCashFlowToNetIncome: "ratio",
+  currentRatio: "ratio",
+  niiShare: "ratio",
+  nonInterestIncomeShare: "ratio",
+  // percentage – already scaled ×100 (e.g. 60 means 60%)
+  grossProfitMargin: "percentage",
+  operatingProfitMargin: "percentage",
+  roeEndingEquity: "percentage",
+  operatingCashFlowMargin: "percentage",
   revenueGrowth: "ratio",
   netIncomeGrowth: "ratio",
   epsGrowth: "ratio",
@@ -51,7 +87,7 @@ const FACT_TYPE_MAP = {
   peRatio: "multiple",
 };
 
-const VALID_FACT_TYPES = new Set(["currency", "perShare", "ratio", "multiple"]);
+const VALID_FACT_TYPES = new Set(["currency", "perShare", "shares", "ratio", "percentage", "multiple"]);
 
 /**
  * Checks whether candidate text notation is semantically compatible with the factType.
@@ -80,7 +116,7 @@ const isFormatCompatibleWithFactType = (text, factType) => {
   const isScaled = /^([+-]?\d+(?:\.\d+)?)\s*(trillion|tn|t|billion|bn|b|million|mil|mn|m)$/i.test(s);
 
   if (isPct) {
-    return factType === "ratio";
+    return factType === "ratio" || factType === "percentage";
   }
 
   if (isMult) {
@@ -88,7 +124,7 @@ const isFormatCompatibleWithFactType = (text, factType) => {
   }
 
   if (isScaled) {
-    return factType === "currency";
+    return factType === "currency" || (factType === "shares" && !isDollar && !isUsd);
   }
 
   if (isDollar || isUsd) {
@@ -237,9 +273,9 @@ const computeTolerance = (originalText, candidate, canonical, factType) => {
 
   // Percentage form: tolerance comes from displayed decimal places of the percentage
   if (s.endsWith("%") || /percentage\s+points?$/i.test(s)) {
-    if (factType !== "ratio") return 0;
+    if (factType !== "ratio" && factType !== "percentage") return 0;
     const pctStr = s.endsWith("%") ? s.slice(0, -1).trim() : s.replace(/percentage\s+points?$/i, "").trim();
-    return halfUnitOfLastPlace(pctStr) / 100;
+    return factType === "percentage" ? halfUnitOfLastPlace(pctStr) : halfUnitOfLastPlace(pctStr) / 100;
   }
 
   // Multiplier suffix
@@ -254,7 +290,7 @@ const computeTolerance = (originalText, candidate, canonical, factType) => {
     /^([+-]?\d+(?:\.\d+)?)\s*(trillion|tn|t|billion|bn|b|million|mil|mn|m)$/i
   );
   if (scaleMatch) {
-    if (factType !== "currency") return 0;
+    if (factType !== "currency" && factType !== "shares") return 0;
     const baseStr = scaleMatch[1];
     const suffix = scaleMatch[2].toLowerCase();
     const multiplier = SCALE_SUFFIXES[suffix];
@@ -311,6 +347,13 @@ export const matchesVerifiedValue = (candidate, canonicalValue, factType) => {
       return false;
     }
     candidateNum = normalizeFinancialString(candidate);
+    if (
+      candidateNum !== null &&
+      factType === "percentage" &&
+      (originalText.trim().endsWith("%") || /percentage\s+points?$/i.test(originalText.trim()))
+    ) {
+      candidateNum *= 100;
+    }
   } else if (typeof candidate === "number") {
     candidateNum = Number.isFinite(candidate) ? candidate : null;
   } else {
@@ -348,24 +391,69 @@ export const matchesVerifiedValue = (candidate, canonicalValue, factType) => {
  * @param {object|null|undefined} financialMetrics - derived financial metrics
  * @returns {VerifiedFact[]}
  */
+const NEW_OPTIONAL_FINANCIAL_FIELDS = new Set([
+  "grossProfit",
+  "operatingIncome",
+  "dilutedShares",
+  "totalShareholderEquity",
+  "totalDebt",
+  "operatingCashFlow",
+  "capitalExpenditures",
+  "freeCashFlow"
+]);
+
+const CASH_FLOW_FINANCIAL_FIELDS = new Set([
+  "operatingCashFlow",
+  "capitalExpenditures",
+  "freeCashFlow"
+]);
+
+const isFieldMetadataVerifiedForFact = (fieldMetadata, field, factType) => {
+  const meta = fieldMetadata?.[field];
+  if (!meta || typeof meta !== "object") {
+    return !NEW_OPTIONAL_FINANCIAL_FIELDS.has(field);
+  }
+  if ((meta.scaleVerification !== "VERIFIED" && meta.scaleVerification !== "POLICY_VERIFIED") || !meta.scale || meta.scale === "UNKNOWN") {
+    return false;
+  }
+  const expectedUnit =
+    factType === "shares" ? "SHARES" : factType === "perShare" ? "CURRENCY_PER_SHARE" : "CURRENCY";
+  if (meta.unit !== expectedUnit) {
+    return false;
+  }
+  if (expectedUnit !== "SHARES") {
+    const hasCurrency = typeof meta.currency === "string" && /^[A-Z]{3}$/.test(meta.currency.trim().toUpperCase());
+    if (!hasCurrency || !meta.currencySource || meta.currencySource === "MISSING") {
+      return false;
+    }
+  }
+  return true;
+};
+
 export const buildVerifiedFacts = (financialData, financialMetrics) => {
   /** @type {VerifiedFact[]} */
   const facts = [];
 
-  const addFact = (field, value) => {
+  const addFact = (field, value, fieldMetadata = null) => {
     if (typeof value !== "number" || !Number.isFinite(value)) return;
     const factType = FACT_TYPE_MAP[field];
     if (!factType) return;
+    if (["currency", "perShare", "shares"].includes(factType) && !isFieldMetadataVerifiedForFact(fieldMetadata, field, factType)) {
+      return;
+    }
     facts.push({ field, factType, canonicalValue: value });
   };
 
-  const addPeriodFact = (field, value, period) => {
+  const addPeriodFact = (field, value, period, fieldMetadata = null) => {
     if (!period || period.periodType !== "Annual" || typeof period.fiscalDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(period.fiscalDate)) return;
     const date = new Date(`${period.fiscalDate}T00:00:00Z`);
     if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== period.fiscalDate) return;
     if (typeof value !== "number" || !Number.isFinite(value)) return;
     const factType = FACT_TYPE_MAP[field];
     if (!factType) return;
+    if (["currency", "perShare", "shares"].includes(factType) && !isFieldMetadataVerifiedForFact(fieldMetadata, field, factType)) {
+      return;
+    }
     facts.push({ field, factType, canonicalValue: value, fiscalDate: period.fiscalDate, periodType: period.periodType });
   };
 
@@ -373,22 +461,77 @@ export const buildVerifiedFacts = (financialData, financialMetrics) => {
   if (financialData && typeof financialData === "object") {
     const market = financialData.market;
     if (market && typeof market === "object") {
-      addFact("price", market.price);
-      addFact("marketCap", market.marketCap);
+      if (typeof market.price === "number" && Number.isFinite(market.price) && market.price > 0) {
+        addFact("price", market.price, market.fieldMetadata ?? null);
+      }
+      addFact("marketCap", market.marketCap, market.fieldMetadata ?? null);
     }
 
     const financials = financialData.financials;
     if (financials && typeof financials === "object") {
-      addFact("revenue", financials.revenue);
-      addFact("netIncome", financials.netIncome);
-      addFact("eps", financials.eps);
-      addFact("totalAssets", financials.totalAssets);
-      addFact("totalLiabilities", financials.totalLiabilities);
-      addFact("cashAndEquivalents", financials.cashAndEquivalents);
-      for (const period of Array.isArray(financials.annualPeriods) ? financials.annualPeriods : []) {
+      const annualPeriods = Array.isArray(financials.annualPeriods) ? financials.annualPeriods : [];
+      const latestPeriod = annualPeriods[0] ?? null;
+      const topFieldMeta = financials.fieldMetadata ?? latestPeriod?.fieldMetadata ?? null;
+      const topCashFlowUsable = latestPeriod ? latestPeriod.cashFlowStatement?.usable === true : Boolean(topFieldMeta);
+
+      for (const field of [
+        "revenue",
+        "grossProfit",
+        "operatingIncome",
+        "interestIncomeBank",
+        "nonInterestIncomeBank",
+        "totalInterestExpense",
+        "netInterestIncome",
+        "netInterestIncAfterLoanLossProv",
+        "loanLossProvision",
+        "nonInterestExpenseBank",
+        "netIncome",
+        "eps",
+        "dilutedShares",
+        "totalAssets",
+        "totalLiabilities",
+        "totalShareholderEquity",
+        "cashAndEquivalents",
+        "totalDebt"
+      ]) {
+        addFact(field, financials[field], topFieldMeta);
+      }
+
+      if (topCashFlowUsable) {
+        for (const field of CASH_FLOW_FINANCIAL_FIELDS) {
+          addFact(field, financials[field], topFieldMeta);
+        }
+      }
+
+      for (const period of annualPeriods) {
         if (!period) continue;
-        for (const field of ["revenue", "netIncome", "eps", "totalAssets", "totalLiabilities", "cashAndEquivalents"]) {
-          addPeriodFact(field, period[field], period);
+        const periodMeta = period.fieldMetadata ?? null;
+        for (const field of [
+          "revenue",
+          "grossProfit",
+          "operatingIncome",
+          "interestIncomeBank",
+          "nonInterestIncomeBank",
+          "totalInterestExpense",
+          "netInterestIncome",
+          "netInterestIncAfterLoanLossProv",
+          "loanLossProvision",
+          "nonInterestExpenseBank",
+          "netIncome",
+          "eps",
+          "dilutedShares",
+          "totalAssets",
+          "totalLiabilities",
+          "totalShareholderEquity",
+          "cashAndEquivalents",
+          "totalDebt"
+        ]) {
+          addPeriodFact(field, period[field], period, periodMeta);
+        }
+        if (period.cashFlowStatement?.usable === true) {
+          for (const field of CASH_FLOW_FINANCIAL_FIELDS) {
+            addPeriodFact(field, period[field], period, periodMeta);
+          }
         }
       }
     }
@@ -396,17 +539,106 @@ export const buildVerifiedFacts = (financialData, financialMetrics) => {
 
   // --- From financialMetrics ---
   if (financialMetrics && typeof financialMetrics === "object") {
+    const isBankIssuer = financialData?.company?.issuerType === "BANK";
+    const annualPeriods = Array.isArray(financialData?.financials?.annualPeriods)
+      ? financialData.financials.annualPeriods
+      : [];
+    const balanceSheetAnnualPeriods = Array.isArray(financialData?.financials?.balanceSheetAnnualPeriods)
+      ? financialData.financials.balanceSheetAnnualPeriods
+      : [];
+    const latestAnnualPeriod = annualPeriods[0] ?? null;
+    const hasExplicitBalPeriods = balanceSheetAnnualPeriods.length > 0;
+    const newestBalSelection = hasExplicitBalPeriods
+      ? selectNewestBalPeriod(balanceSheetAnnualPeriods)
+      : selectNewestBalPeriod(annualPeriods);
+    const latestBalancePeriod = newestBalSelection?.record ?? (hasExplicitBalPeriods ? balanceSheetAnnualPeriods[0] : latestAnnualPeriod);
+
+    const isWorkingCapitalPeriodEligible = (periodData, field, fallbackFieldMeta = null) => {
+      if (isBankIssuer) return false;
+      if (!financialData || typeof financialData !== "object") return true;
+      if (!periodData || typeof periodData !== "object") return false;
+      if (periodData.balConflict === true) return false;
+      const effectivePeriod =
+        !periodData.fieldMetadata && fallbackFieldMeta
+          ? { ...periodData, fieldMetadata: fallbackFieldMeta }
+          : periodData;
+      if (!isBalRecordEligible(effectivePeriod)) return false;
+      const assets = effectivePeriod.totalCurrentAssets;
+      const liabilities = effectivePeriod.totalCurrentLiabilities;
+      if (field === "currentRatio" && (assets < 0 || liabilities <= 0)) {
+        return false;
+      }
+      return true;
+    };
+
+    const resolveWcReportingBasis = (periodData, field, fiscalDate = null) => {
+      const metaEntry = fiscalDate
+        ? (Array.isArray(financialMetrics.metricMetadata?.annual)
+            ? financialMetrics.metricMetadata.annual.find((entry) => entry?.fiscalDate === fiscalDate)?.[field]
+            : null)
+        : financialMetrics.metricMetadata?.current?.[field];
+      if (
+        metaEntry?.reportingBasis === "CONSOLIDATED" ||
+        metaEntry?.reportingBasis === "STANDALONE" ||
+        metaEntry?.reportingBasis === "UNKNOWN"
+      ) {
+        return metaEntry.reportingBasis;
+      }
+      return resolveBalReportingBasis(periodData);
+    };
+
+    const addWorkingCapitalFact = (field, value, periodData, fiscalDate = null, fallbackFieldMeta = null) => {
+      if (typeof value !== "number" || !Number.isFinite(value)) return;
+      if (!isWorkingCapitalPeriodEligible(periodData, field, fallbackFieldMeta)) return;
+      const factType = FACT_TYPE_MAP[field];
+      if (!factType) return;
+      const reportingBasis = resolveWcReportingBasis(periodData, field, fiscalDate);
+      if (fiscalDate) {
+        if (!periodData || periodData.periodType !== "Annual") return;
+        facts.push({ field, factType, canonicalValue: value, fiscalDate, periodType: "Annual", reportingBasis });
+      } else {
+        facts.push({ field, factType, canonicalValue: value, reportingBasis });
+      }
+    };
+
     const current = financialMetrics.current ?? financialMetrics;
     addFact("netProfitMargin", current.netProfitMargin);
+    addFact("grossProfitMargin", current.grossProfitMargin);
+    addFact("operatingProfitMargin", current.operatingProfitMargin);
     addFact("returnOnAssets", current.returnOnAssets);
+    addFact("roeEndingEquity", current.roeEndingEquity);
     addFact("liabilityToAssetRatio", current.liabilityToAssetRatio);
-    addFact("cashToLiabilityRatio", current.cashToLiabilityRatio);
+    addFact("debtToEquityRatio", current.debtToEquityRatio);
+    addWorkingCapitalFact("currentRatio", current.currentRatio, latestBalancePeriod, null, financialData?.financials?.fieldMetadata ?? null);
+    addWorkingCapitalFact("workingCapital", current.workingCapital, latestBalancePeriod, null, financialData?.financials?.fieldMetadata ?? null);
     addFact("peRatio", current.peRatio);
+    addFact("bankingOperatingIncome", current.bankingOperatingIncome);
+    addFact("niiShare", current.niiShare);
+    addFact("nonInterestIncomeShare", current.nonInterestIncomeShare);
     for (const period of Array.isArray(financialMetrics.annual) ? financialMetrics.annual : []) {
       if (!period) continue;
-      for (const field of ["revenueGrowth", "netIncomeGrowth", "epsGrowth", "cashGrowth", "liabilityGrowth", "netProfitMargin", "returnOnAssets", "liabilityToAssetRatio", "cashToLiabilityRatio", "netProfitMarginChange", "returnOnAssetsChange", "liabilityToAssetRatioChange", "cashToLiabilityRatioChange"]) {
+      for (const field of [
+        "netProfitMargin",
+        "grossProfitMargin",
+        "operatingProfitMargin",
+        "returnOnAssets",
+        "roeEndingEquity",
+        "liabilityToAssetRatio",
+        "debtToEquityRatio",
+        "bankingOperatingIncome",
+        "niiShare",
+        "nonInterestIncomeShare"
+      ]) {
         addPeriodFact(field, period[field], period);
       }
+      const balSelectionForDate = hasExplicitBalPeriods
+        ? selectBestBalRecordForDate(balanceSheetAnnualPeriods, period.fiscalDate)
+        : selectBestBalRecordForDate(annualPeriods, period.fiscalDate);
+      const matchingDataPeriod =
+        balSelectionForDate?.record ??
+        (!financialData ? period : null);
+      addWorkingCapitalFact("currentRatio", period.currentRatio, matchingDataPeriod, period.fiscalDate);
+      addWorkingCapitalFact("workingCapital", period.workingCapital, matchingDataPeriod, period.fiscalDate);
     }
   }
 
@@ -543,6 +775,7 @@ export const extractFinancialCandidates = (text) => {
  * @typedef {Object} UnsupportedCandidateMatch
  * @property {ExtractedCandidate} candidate
  * @property {string} reason
+ * @property {{ startIndex: number, endIndex: number }} [span] Full rejection span when the candidate alone cannot locate the claim.
  */
 
 /**
@@ -610,17 +843,43 @@ export const validateFinancialCandidates = (candidatesOrText, verifiedFacts) => 
     ["liabilityToAssetRatioChange", /liabilit(?:y|ies)[-\s]+to[-\s]+asset\s+ratio\s+(?:improved|increased|declined|fell|rose|change)/i],
     ["cashToLiabilityRatioChange", /cash[-\s]+to[-\s]+liabilit(?:y|ies)\s+ratio\s+(?:improved|increased|declined|fell|rose|change)/i],
     ["netProfitMargin", /(?:net\s+(?:profit\s+)?margin|net\s+margin)\s+(?:was|is|stood)/i],
+    ["grossProfitMargin", /gross\s+(?:profit\s+)?margin\s+(?:was|is|stood)/i],
+    ["operatingProfitMargin", /operating\s+(?:profit\s+)?margin\s+(?:was|is|stood)/i],
     ["returnOnAssets", /return\s+on\s+assets\s+(?:was|is|stood)/i],
+    ["roeEndingEquity", /(?:roe\s*\(\s*ending\s+equity\s*\)|return\s+on\s+equity|roe)\s+(?:was|is|stood)/i],
     ["liabilityToAssetRatio", /liabilit(?:y|ies)[-\s]+to[-\s]+asset\s+ratio\s+(?:was|is|stood)/i],
     ["cashToLiabilityRatio", /cash[-\s]+to[-\s]+liabilit(?:y|ies)\s+ratio\s+(?:was|is|stood)/i],
+    ["debtToEquityRatio", /debt[-\s]+to[-\s]+equity(?:\s+ratio)?\s+(?:was|is|stood)/i],
     ["marketCap", /market\s+cap(?:italization)?/i], ["price", /share\s+price|stock\s+price/i],
+    ["grossProfit", /gross\s+profit/i], ["operatingIncome", /operating\s+income/i],
+    ["dilutedShares", /diluted\s+shares/i],
+    ["totalShareholderEquity", /(?:total\s+)?(?:shareholders?['’]?|stockholders?['’]?)\s+equity/i],
+    ["totalDebt", /total\s+debt/i],
+    ["operatingCashFlowMargin", /operating\s+cash\s+flow\s+margin/i],
+    ["operatingCashFlowToNetIncome", /operating\s+cash\s+flow\s+to\s+net\s+income(?:\s+ratio)?/i],
+    ["freeCashFlowToNetIncome", /free\s+cash\s+flow\s+to\s+net\s+income(?:\s+ratio)?/i],
+    ["currentRatio", /current\s+ratio\s+(?:was|is|stood)/i],
+    ["workingCapital", /working\s+capital/i],
+    ["bankingOperatingIncome", /banking\s+operating\s+income/i],
+    ["niiShare", /(?:nii\s+share|net\s+interest\s+income\s+share)\s+(?:was|is|stood)/i],
+    ["nonInterestIncomeShare", /non[-\s]?interest\s+income\s+share\s+(?:was|is|stood)/i],
+    ["netInterestIncAfterLoanLossProv", /net\s+interest\s+income\s+after\s+loan\s+loss\s+provisions?/i],
+    ["netInterestIncome", /net\s+interest\s+income(?!\s+(?:share|after\s+loan\s+loss))|\bnii\b(?!\s+share)/i],
+    ["interestIncomeBank", /(?<!non[-\s]?|net\s+)(?:bank\s+)?interest\s+income(?!\s+(?:share|after\s+loan\s+loss))/i],
+    ["nonInterestIncomeBank", /non[-\s]?interest\s+income(?!\s+share)/i],
+    ["totalInterestExpense", /(?:total\s+)?interest\s+expense/i],
+    ["loanLossProvision", /loan\s+loss\s+provisions?/i],
+    ["nonInterestExpenseBank", /non[-\s]?interest\s+expense/i],
+    ["operatingCashFlow", /operating\s+cash\s+flow/i],
+    ["capitalExpenditures", /capital\s+expenditures?|capex/i],
+    ["freeCashFlow", /free\s+cash\s+flow/i],
     ["revenue", /revenue/i], ["netIncome", /net\s+income|earnings/i], ["eps", /\beps\b/i],
-    ["cashAndEquivalents", /cash/i], ["totalLiabilities", /liabilit/i], ["totalAssets", /assets/i]
+    ["cashAndEquivalents", /(?<!operating\s+|free\s+)cash/i], ["totalLiabilities", /liabilit/i], ["totalAssets", /assets/i]
   ];
   // Bind periods to the individual sentence/JSON string, never a neighbouring
   // claim. A sentence containing multiple years is intentionally ambiguous.
   const claimContext = (text, index) => {
-    if (typeof text !== "string" || typeof index !== "number") return text ?? "";
+    if (typeof text !== "string" || typeof index !== "number") return { text: text ?? "", start: null };
     const isBoundary = (position) => {
       const character = text[position];
       if (character === '"') return text[position - 1] !== "\\";
@@ -630,7 +889,7 @@ export const validateFinancialCandidates = (candidatesOrText, verifiedFacts) => 
     let right = index;
     while (left > 0 && !isBoundary(left - 1)) left--;
     while (right < text.length && !isBoundary(right)) right++;
-    return text.slice(left, right);
+    return { text: text.slice(left, right), start: left };
   };
   const claimYears = (text) => [...new Set((text ?? "").match(/\b(?:19|20)\d{2}\b/g) ?? [])];
   const hintedField = (text) => {
@@ -657,7 +916,7 @@ export const validateFinancialCandidates = (candidatesOrText, verifiedFacts) => 
     const trendPattern = /(?:return\s+on\s+assets|liability[-\s]+to[-\s]+asset\s+ratio|cash[-\s]+to[-\s]+liability\s+ratio|net\s+(?:profit\s+)?margin|revenue|net\s+income|eps|cash|liabilities)\s+(?:increased|declined|grew|rose|fell|improved)\s+(?:in\s+)?(?:fiscal\s+)?(?:19|20)\d{2}\b/gi;
     let trend;
     while ((trend = trendPattern.exec(sourceText)) !== null) {
-      const context = claimContext(sourceText, trend.index);
+      const { text: context } = claimContext(sourceText, trend.index);
       const years = claimYears(context);
       const field = hintedField(trend[0]);
       const eligible = facts.filter((fact) => fact && years.length === 1 && fact.periodType === "Annual" && fact.fiscalDate?.startsWith(`${years[0]}-`) && fact.field === field);
@@ -684,7 +943,7 @@ export const validateFinancialCandidates = (candidatesOrText, verifiedFacts) => 
     const textToInspect = sourceText || (typeof candidate.sourceText === "string" ? candidate.sourceText : null);
     const startIdx = typeof candidate.startIndex === "number" ? candidate.startIndex : null;
 
-    const claimText = claimContext(textToInspect, startIdx);
+    const { text: claimText } = claimContext(textToInspect, startIdx);
     const years = claimYears(claimText);
     const year = years.length === 1 ? years[0] : null;
     const explicitDates = [...new Set(claimText.match(/\b\d{4}-\d{2}-\d{2}\b/g) ?? [])];
@@ -744,6 +1003,40 @@ export const validateFinancialCandidates = (candidatesOrText, verifiedFacts) => 
     }
   }
 
+  // Reject unsupported or contradictory consolidated/standalone claims for
+  // currentRatio and workingCapital (e.g. when reportingBasis is UNKNOWN).
+  if (sourceText) {
+    const wcMetricPattern = /\b(current\s+ratio|working\s+capital)\b/gi;
+    let wcMatch;
+    while ((wcMatch = wcMetricPattern.exec(sourceText)) !== null) {
+      const { text: claimText, start } = claimContext(sourceText, wcMatch.index);
+      const basisMatch = claimText.match(/\b(consolidated|standalone)\b/i);
+      if (!basisMatch) continue;
+      const claimedBasis = basisMatch[1].toUpperCase();
+      const targetField = /current\s+ratio/i.test(wcMatch[1]) ? "currentRatio" : "workingCapital";
+      const years = claimYears(claimText);
+      const year = years.length === 1 ? years[0] : null;
+      const matchingFacts = facts.filter((fact) => {
+        if (!fact || fact.field !== targetField) return false;
+        if (years.length > 1) return false;
+        if (year) return fact.periodType === "Annual" && typeof fact.fiscalDate === "string" && fact.fiscalDate.startsWith(`${year}-`);
+        return !fact.fiscalDate;
+      });
+      const hasMatchingBasis = matchingFacts.some((fact) => fact.reportingBasis === claimedBasis);
+      if (!hasMatchingBasis) {
+        const basisStart = start + basisMatch.index;
+        unsupported.push({
+          candidate: { rawText: basisMatch[0], field: targetField, startIndex: wcMatch.index },
+          reason: "unsupported_reporting_basis_claim",
+          span: {
+            startIndex: Math.min(wcMatch.index, basisStart),
+            endIndex: Math.max(wcMatch.index + wcMatch[0].length, basisStart + basisMatch[0].length)
+          }
+        });
+      }
+    }
+  }
+
   const totalCandidates = supported.length + unsupported.length;
 
   return {
@@ -752,4 +1045,60 @@ export const validateFinancialCandidates = (candidatesOrText, verifiedFacts) => 
     unsupported,
     totalCandidates,
   };
+};
+
+// ---------------------------------------------------------------------------
+// Post-generation event restrictions. External search snippets do not bind an
+// issuer, target and event stage strongly enough to authorize an assertion.
+// These deliberately bounded detectors cannot establish general factuality.
+const EVENT_NOUN = "(?:acquisition|merger|takeover|buyout|transaction|deal)";
+const EVENT_VERB = "(?:complet(?:ed|es)|clos(?:ed|es)|finali[sz](?:ed|es)|consummat(?:ed|es)|propos(?:ed|es)|announc(?:ed|es)|approv(?:ed|es)|pending|den(?:ied|ies)|cancell?ed|cancel(?:s)?|terminated|withdrawn|abandoned)";
+const CORPORATE_OBJECT = "(?:subsidiar(?:y|ies)|joint\\s+ventures?|business(?:es)?|companies|company|firms?|divisions?|branches|branch|facilit(?:y|ies)|assets?|stake|shares?)";
+const EVENT_PATTERNS = [
+  { reason: "unconfirmed_transaction_or_approval_claim", pattern: new RegExp(`\\b${EVENT_VERB}\\b(?:\\s+[\\p{L}\\p{N}'-]+){0,4}\\s+${EVENT_NOUN}\\b`, "giu") },
+  { reason: "unconfirmed_transaction_or_approval_claim", pattern: new RegExp(`\\b${EVENT_NOUN}\\b(?:\\s+[\\p{L}\\p{N}'-]+){0,7}\\s+(?:was|were|is|are|has\\s+been|have\\s+been|had\\s+been|will\\s+be|could\\s+be|may\\s+be|might\\s+be|would\\s+be)\\s+${EVENT_VERB}\\b`, "giu") },
+  { reason: "unconfirmed_transaction_or_approval_claim", nominal: true, pattern: new RegExp(`\\b(?:completion|closing|finali[sz]ation|consummation)\\s+of\\s+(?:(?:the|an?|its)\\s+)?${EVENT_NOUN}\\b`, "giu") },
+  { reason: "unconfirmed_transaction_or_approval_claim", pattern: /\b(?:acquired|acquires|took\s+over|merged\s+with|merges\s+with)\b/giu },
+  // Purchase is restricted only when its object indicates a corporate transaction.
+  { reason: "unconfirmed_transaction_or_approval_claim", pattern: new RegExp(`\\b(?:purchased|purchases|bought|buys)\\s+(?:(?:the|an?|its|a\\s+new)\\s+)?${CORPORATE_OBJECT}\\b`, "giu") },
+  { reason: "unconfirmed_transaction_or_approval_claim", pattern: /\b(?:purchased|purchases|bought|buys)\s+(?:(?:the|an?)\s+)?\p{Lu}[\p{L}\p{N}&.-]*/gu },
+  { reason: "unconfirmed_transaction_or_approval_claim", pattern: /\b(?:regulatory|antitrust|shareholder|stockholder|court)\s+approval\s+(?:was|is|has\s+been|had\s+been|will\s+be|could\s+be|may\s+be|might\s+be|would\s+be)\s+(?:granted|received|obtained|denied|withdrawn)\b/giu },
+  { reason: "unconfirmed_transaction_or_approval_claim", pattern: /\b(?:granted|grants|gave|gives|received|receives|obtained|obtains|denied|denies)\s+(?:(?:the|an?|its|regulatory|antitrust|shareholder|court)\s+){0,2}approval\b/giu },
+  { reason: "unconfirmed_regulatory_violation_claim", pattern: /\b(?:found\s+guilty|found\s+liable|convicted|fined|penali[sz]ed|sanctioned|proven\s+(?:regulatory\s+)?violation|under\s+(?:regulatory\s+)?investigation|settled\s+(?:a\s+|the\s+)?(?:fraud|regulatory|legal)\s+(?:claim|case|charge|investigation)|penalt(?:y|ies)\s+(?:was\s+|were\s+|is\s+|are\s+)?imposed)\b/giu },
+  { reason: "unconfirmed_corporate_event_claim", pattern: new RegExp(`\\b(?:launched|launches|established|establishes|formed|forms|opened|opens|created|creates|set\\s+up)\\s+(?:(?:the|an?|its|new)\\s+){0,3}${CORPORATE_OBJECT}\\b`, "giu") },
+  { reason: "unconfirmed_corporate_event_claim", pattern: new RegExp(`\\b${CORPORATE_OBJECT}\\b(?:\\s+[\\p{L}\\p{N}'-]+){0,5}\\s+(?:was|were|is|are|has\\s+been|have\\s+been|could\\s+be|may\\s+be|might\\s+be|would\\s+be)\\s+(?:launched|established|formed|opened|created)\\b`, "giu") },
+  { reason: "unconfirmed_corporate_event_claim", nominal: true, pattern: new RegExp(`\\b(?:launch|establishment|formation|opening)\\s+of\\s+(?:(?:the|an?|its|new)\\s+){0,3}${CORPORATE_OBJECT}\\b`, "giu") }
+];
+
+// Only a modal immediately governing the matched predicate is a future
+// possibility. A modal on a different clause is never an exemption. Perfect
+// tense speculation ("may have completed") is not a future scenario.
+const isHypotheticalEvent = (text, match, nominal) => {
+  const before = text.slice(0, match.index);
+  if (nominal && /\b(?:potential|possible|hypothetical)\s+$/iu.test(before)) return true;
+  if (/\b(?:may|might|could|would)\s+(?:be\s+)?$/iu.test(before)) return true;
+  if (/\bif\s+(?:(?:the|an?|its)\s+)?$/iu.test(before) && !/\b(?:was|has|had)\b/iu.test(match[0])) return true;
+  return /\b(?:may|might|could|would)\s+be\s+\w+$/iu.test(match[0]);
+};
+
+const narrativeStrings = (value, out = []) => {
+  if (typeof value === "string") out.push(value.normalize("NFKC"));
+  else if (Array.isArray(value)) value.forEach(item => narrativeStrings(item, out));
+  else if (value && typeof value === "object") Object.values(value).forEach(item => narrativeStrings(item, out));
+  return out;
+};
+
+// Model-authored definitive event claims are restricted even for CONFIRMED or
+// fresh evidence; the separately returned source evidence remains available.
+export const validateEventStatusClaims = (outputData, _externalResearch) => {
+  const unsupported = [];
+  for (const text of narrativeStrings(outputData)) {
+    for (const { reason, pattern, nominal } of EVENT_PATTERNS) {
+      pattern.lastIndex = 0;
+      for (const match of text.matchAll(pattern)) {
+        if (!isHypotheticalEvent(text, match, nominal)) unsupported.push({ sentence: text, reason });
+      }
+    }
+  }
+  return { valid: unsupported.length === 0, unsupported };
 };

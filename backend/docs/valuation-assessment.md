@@ -1,0 +1,23 @@
+# Deterministic valuation assessment (V1-C.1)
+
+`valuationAssessment` is an additive response field created after the validated research workflow. Its strict schema contains a null overall classification and seven method records. Each record has a method, status (`PARTIAL`, `UNAVAILABLE`, or `NOT_APPLICABLE`), null classification and benchmark, optional `resultRef`, eligible input references, optional supplementary observation references, source, period end and definition, assumptions, missing prerequisites and limitations. References are paths into the same response. Empty assumptions do not imply an assumed rate or benchmark. `PARTIAL` means an eligible input is present, not that a relative valuation has been calculated.
+
+| Method | Current treatment and prerequisites |
+| --- | --- |
+| P/E relative | An independently checked reference to `financialMetrics.current.peRatio` is provided only for verified IndianAPI identity, positive finite price and annual EPS, compatible currency and verified scale, matching annual EPS metadata and date, and a finite positive existing ratio. The date is the latest annual EPS period end; this is neither verified TTM nor forward P/E. A compatible benchmark with provenance, period, sector, share class and calculation definition is required for any comparison. The market price observation time may be unknown. |
+| P/B relative | Unavailable as a calculation: verified book value per compatible share and an appropriate benchmark are required. A separately attributed, unverified Yahoo price-to-book observation may be referenced if present. |
+| EV/EBITDA relative | Unavailable for corporate issuers pending eligible enterprise value, positive EBITDA and a compatible benchmark; conventional interpretation is not applicable to banks. Normalized EBITDA is not EBITDA. A Yahoo observation remains unverified. Unknown sector requires verified applicability. |
+| Historical comparison | Unavailable without a comparable historical multiple series and documented benchmark policy, including compatible identity, time, definitions and financial basis. |
+| Analyst targets | Unavailable as a comparison pending eligible target, compatible price, dates and currency. Existing Yahoo targets and analyst count may be referenced with their original observation metadata, but remain unverified observations and are not intrinsic fair value. No upside is calculated. |
+| DCF | Unavailable without eligible FCFF or FCFE, defensible discount rate, growth and terminal assumptions, and compatible net debt and share count. Reported FCF does not establish FCFF or FCFE. Conventional corporate DCF is not automatically applicable to banks; unknown sector requires verified applicability. |
+| Banking valuation | Unavailable for banks pending eligible sector-specific inputs, method and benchmark; not applicable to verified non-bank corporate issuers. |
+
+No new numerical valuation calculation, benchmark or rating is introduced. Yahoo supplementary data is disabled in production; even when separately provided, it is not promoted to verified facts or calculations. Target observations retain their own source and timestamps in the referenced supplementary records. Missing inputs yield explicit reasons; no optional valuation method is required for report generation.
+
+The existing numeric narrative validator remains active. F30 adds selected patterns for unsupported cheap/bargain and below/above fair or intrinsic value conclusions. A narrow explicit statement that a company, stock, shares or equity cannot be classified as undervalued, overvalued or fairly valued is permitted; other assertions in the same clause are still checked. Other negated or hypothetical wording may still be rejected, and the pattern check cannot detect every paraphrase or establish semantic truth. The structured deterministic result is authoritative within the eligibility rules above; model narratives remain subject to the existing checks and are not independently verified financial conclusions.
+
+Peer comparison requires a later reviewed policy for comparable verified issuers, sector and share class, consistent multiples, period and basis, benchmark provenance and as-of times. No peer discovery or comparison is implemented here.
+
+## V1-E reconciliation
+
+The separate manual peer comparison endpoint now returns eligible medians for selected non-valuation metrics. It excludes P/E from benchmarking pending verified quote timing and compatible EPS definitions. No additional relative or intrinsic valuation calculation qualifies from current inputs. An eligible annual P/E remains an observed multiple with no valuation classification. See [rating assessment](rating-assessment.md) for how the report represents this limitation.

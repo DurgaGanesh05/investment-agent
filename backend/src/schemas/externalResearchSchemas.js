@@ -9,13 +9,37 @@ export const ExternalResearchCompanySchema = z
   })
   .strict();
 
+export const ExternalResearchSourceTypeSchema = z.enum([
+  "official_issuer",
+  "official_exchange_nse",
+  "official_exchange_bse",
+  "regulatory_sec",
+  "other"
+]);
+
+export const ExternalResearchAnnouncementStatusSchema = z.enum([
+  "CONFIRMED",
+  "PROPOSED",
+  "PENDING_APPROVAL",
+  "REPORTED_UNCONFIRMED",
+  "SPECULATIVE",
+  "UNKNOWN"
+]);
+
 export const ExternalResearchResultItemSchema = z
   .object({
     title: nonEmptyTrimmedString,
     url: z.string().trim().url(),
     domain: nonEmptyTrimmedString,
+    sourceType: ExternalResearchSourceTypeSchema.optional(),
+    announcementStatus: ExternalResearchAnnouncementStatusSchema.optional(),
     content: nonEmptyTrimmedString,
-    relevanceScore: z.number().finite().min(0).max(1)
+    relevanceScore: z.number().finite().min(0).max(1),
+    publishedDate: z.string().datetime().nullable().optional(),
+    ageInDays: z.number().int().min(0).nullable().optional(),
+    isStale: z.boolean().nullable().optional(),
+    // Internal provider-computed deadline; excluded from prompts and API output.
+    _freshnessDeadline: z.number().finite().nonnegative().optional()
   })
   .strict()
   .refine(
