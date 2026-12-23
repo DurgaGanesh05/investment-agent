@@ -1,3 +1,4 @@
+import "./fixtures/researchBurst.js";
 /**
  * Task 10 — Research API & Verification Contract Integration Audit Tests
  *

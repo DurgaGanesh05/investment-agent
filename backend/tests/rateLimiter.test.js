@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import { Duplex } from "node:stream";
 
+import { createGlobalUsageLimiter, globalUsage } from "../src/middleware/globalUsageLimiter.js";
+import { parseGlobalUsageLimits } from "../src/config/env.js";
 import app from "../src/app.js";
 import { errorHandler } from "../src/middleware/errorHandler.js";
 import {
@@ -14,7 +16,7 @@ import {
   financialRateLimiter
 } from "../src/middleware/rateLimiter.js";
 
-const dispatchExpress = (method, url, body = null, headers = {}) =>
+const dispatchExpress = (method, url, body = null, headers = {}, ip = "127.0.0.1") =>
   new Promise((resolve, reject) => {
     const payload = body !== null ? (typeof body === "string" ? body : JSON.stringify(body)) : null;
     const reqHeaders = { ...headers };
@@ -24,7 +26,7 @@ const dispatchExpress = (method, url, body = null, headers = {}) =>
     }
 
     const socket = new Duplex({ read() {}, write(_chunk, _enc, cb) { cb(); } });
-    socket.remoteAddress = "127.0.0.1";
+    socket.remoteAddress = ip;
     const req = new http.IncomingMessage(socket);
     req.method = method;
     req.url = url;
@@ -272,4 +274,83 @@ test("9. Rejected 429 request does not break Map ordering for inactive bucket pr
   // A is allowed again with a fresh bucket
   assert.equal(invokeLimiter(limiter, "198.51.100.10"), undefined);
   assert.equal(limiter.getBucketCount(), 2);
+});
+
+test("global defaults and strict deployment configuration", () => {
+  assert.deepEqual(parseGlobalUsageLimits({}), { researchMinute: 1, researchDay: 20, financialDay: 100 });
+  for (const key of ["GLOBAL_RESEARCH_PER_MINUTE", "GLOBAL_RESEARCH_PER_DAY", "GLOBAL_FINANCIAL_UNITS_PER_DAY"]) {
+    for (const value of ["", "0", "-2", "1.5", "10x", "01", "1e2", " 20", "100000"]) {
+      assert.throws(() => parseGlobalUsageLimits({ [key]: value }), /Invalid GLOBAL_/);
+    }
+  }
+  assert.throws(() => parseGlobalUsageLimits({ GLOBAL_FINANCIAL_UNITS_PER_DAY: "3" }));
+});
+
+test("research shares both rolling windows across IPs, with synchronous concurrent admission", async () => {
+  let now = 0;
+  const { research } = createGlobalUsageLimiter(undefined, () => now);
+  const results = await Promise.all(Array.from({ length: 40 }, async (_, index) =>
+    invokeLimiter(research, `192.0.2.${index}`)));
+  assert.equal(results.filter(error => !error).length, 1);
+  assert.equal(results[1].retryAfterSeconds, 60);
+  now = 59999;
+  assert.equal(invokeLimiter(research, "other").retryAfterSeconds, 1);
+  for (let index = 1; index < 20; index++) {
+    now = index * 60000;
+    assert.equal(invokeLimiter(research, "other"), undefined);
+  }
+  assert.equal(invokeLimiter(research, "new").retryAfterSeconds, 86400 - 19 * 60);
+  now = 86400000;
+  assert.equal(invokeLimiter(research, "new"), undefined);
+});
+
+test("weighted financial admission waits for enough expiries and rejects without partial charges", () => {
+  let now = 0;
+  const limits = parseGlobalUsageLimits({ GLOBAL_FINANCIAL_UNITS_PER_DAY: "6" });
+  const { research, retrieval, comparison } = createGlobalUsageLimiter(limits, () => now);
+  assert.equal(invokeLimiter(research, "A"), undefined);
+  assert.equal(invokeLimiter(research, "B").retryAfterSeconds, 60);
+  now = 5000;
+  assert.equal(invokeLimiter(retrieval, "C"), undefined);
+  now = 10000;
+  assert.equal(invokeLimiter(comparison, "D"), undefined);
+  assert.equal(invokeLimiter(comparison, "E").retryAfterSeconds, 86400);
+  now = 86399999;
+  assert.equal(invokeLimiter(research, "F").retryAfterSeconds, 1);
+  now++;
+  assert.equal(invokeLimiter(research, "F"), undefined);
+  assert.equal(invokeLimiter(comparison, "E").retryAfterSeconds, 10);
+  now += 10000;
+  assert.equal(invokeLimiter(comparison, "E"), undefined);
+  assert.equal(invokeLimiter(retrieval, "G"), undefined);
+  assert.equal(invokeLimiter(retrieval, "H").retryAfterSeconds, 86390);
+});
+
+test("global route exhaustion blocks providers across IPs and exempts health and preflight", async () => {
+  const previous = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; throw new Error("unexpected provider call"); };
+  try {
+    // Fill the remaining shared units regardless of prior financial route tests.
+    for (let index = 0; index < 100; index++) {
+      if (invokeLimiter(globalUsage.retrieval, "first")) break;
+    }
+    const routes = [
+      ["POST", "/research", { company: "RELIANCE.NS" }],
+      ["GET", "/financial-data/RELIANCE.NS", null],
+      ["POST", "/peer-comparison", { company: "RELIANCE.NS", peers: ["INFY.NS"] }]
+    ];
+    for (const [index, [method, url, body]] of routes.entries()) {
+      const res = await dispatchExpress(method, url, body, {}, `192.0.2.${index + 1}`);
+      assert.equal(res.status, 429);
+      assert.equal(res.body.code, "API_RATE_LIMIT_EXCEEDED");
+      assert.ok(res.body.retryAfterSeconds > 86000);
+      assert.equal(res.headers["retry-after"], String(res.body.retryAfterSeconds));
+    }
+    assert.equal((await dispatchExpress("GET", "/health")).status, 200);
+    assert.equal((await dispatchExpress("OPTIONS", "/research", null, {
+      origin: "https://example.com", "access-control-request-method": "POST"
+    })).status, 204);
+    assert.equal(calls, 0);
+  } finally { globalThis.fetch = previous; }
 });

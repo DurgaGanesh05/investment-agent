@@ -46,6 +46,22 @@ export const parseTrustProxy = (rawValue) => {
 
 const trustProxy = parseTrustProxy(process.env.TRUST_PROXY);
 
+export const parseGlobalUsageLimits = (source) => {
+  const limit = (name, fallback, minimum = 1) => {
+    const raw = source[name];
+    if (raw === undefined) return fallback;
+    if (typeof raw !== "string" || !/^[1-9]\d{0,4}$/.test(raw) || Number(raw) < minimum) {
+      throw new Error(`Invalid ${name}. Expected a decimal integer from ${minimum} to 99999.`);
+    }
+    return Number(raw);
+  };
+  return {
+    researchMinute: limit("GLOBAL_RESEARCH_PER_MINUTE", 1),
+    researchDay: limit("GLOBAL_RESEARCH_PER_DAY", 20),
+    financialDay: limit("GLOBAL_FINANCIAL_UNITS_PER_DAY", 100, 4)
+  };
+};
+
 const financialCacheTtlMs = parsePositiveIntWithDefault(
   process.env.FINANCIAL_CACHE_TTL_MS,
   DEFAULT_FINANCIAL_CACHE_TTL_MS
@@ -80,6 +96,7 @@ const configuration = {
   nodeEnv: process.env.NODE_ENV ?? "development",
   port,
   trustProxy,
+  globalUsageLimits: parseGlobalUsageLimits(process.env),
   groqApiKey: process.env.GROQ_API_KEY ?? "",
   groqModel: process.env.GROQ_MODEL ?? "openai/gpt-oss-120b",
   indianApiApiKey: process.env.INDIANAPI_API_KEY ?? "",

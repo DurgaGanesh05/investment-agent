@@ -1,3 +1,4 @@
+import "./fixtures/researchBurst.js";
 /**
  * Task 2 (Production Financial Foundation Integration) — Deterministic Tests
  *
