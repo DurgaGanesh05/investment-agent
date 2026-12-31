@@ -5,7 +5,7 @@ import { createPeerComparisonHandler } from '../src/controllers/peerComparisonCo
 import { describePeer, comparePeers } from '../src/services/peerComparisonService.js';
 
 function snapshot(name, profit = 10, date = '2025-03-31', consolidated = true) {
-  const meta = {currency:'INR',unit:'CURRENCY',scale:'FULL',scaleVerification:'VERIFIED',currencySource:'EXPLICIT'};
+  const meta = {currency:'INR',unit:'CURRENCY',scale:'FULL',scaleVerification:'VERIFIED',scaleSource:'synthetic test fixture',currencySource:'EXPLICIT'};
   const company = {name,ticker:name+'.NS',issuerType:'CORPORATE',issuerTypeBasis:'VERIFIED_CORPORATE_INDUSTRY_AND_STATEMENTS',
     industry:'Steel',industrySource:'INDIANAPI_STOCK_INDUSTRY'};
   const period = {fiscalDate:date,periodType:'Annual',reportingBasis:consolidated?'CONSOLIDATED':'STANDALONE',currency:'INR',

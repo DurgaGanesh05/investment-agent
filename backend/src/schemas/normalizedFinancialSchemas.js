@@ -280,3 +280,58 @@ export const NormalizedFinancialDataSchema = z
 export const validateNormalizedFinancialData = (data) => {
   return NormalizedFinancialDataSchema.parse(data);
 };
+
+// The research projection flattens paired statements and retains a separate
+// balance timeline. Validate supplied values without filling missing fields.
+const projectedFields = z.object({
+  ...IncomeStatementSchema.shape,
+  ...BalanceSheetSchema.shape,
+  ...CashFlowStatementSchema.shape,
+  balConflictReason: BalanceSheetSchema.shape.balConflictReason.nullable()
+}).partial();
+const projectedDate = z.iso.date().nullable().optional();
+const projectedStatement = IncomeStatementSchema.pick({
+  acceptedDate: true,
+  financialYear: true, consolidated: true, sourceUrl: true
+}).partial().extend({
+  fiscalDate: z.iso.date(),
+  filingDate: projectedDate,
+  reportingPeriodStart: projectedDate,
+  reportingPeriodEnd: projectedDate,
+  periodType: z.literal("Annual").optional(),
+  usable: z.boolean().optional()
+}).nullable().optional();
+const projectedAnnual = projectedFields.extend({
+  fiscalDate: z.iso.date(),
+  periodType: z.literal("Annual"),
+  reportingBasis: CompletenessSchema.shape.reportingBasis,
+  alignmentVerificationStatus: CompletenessSchema.shape.alignmentVerificationStatus,
+  selectionReason: CompletenessSchema.shape.selectionReason,
+  incomeStatement: projectedStatement,
+  balanceSheet: projectedStatement,
+  cashFlowStatement: projectedStatement
+}).refine(row => [row.incomeStatement, row.balanceSheet, row.cashFlowStatement]
+  .every(statement => !statement || statement.fiscalDate === row.fiscalDate));
+
+export const ResearchFinancialProjectionSchema = z.object({
+  company: NormalizedCompanyIdentitySchema.partial().strip(),
+  market: NormalizedMarketDataSchema.partial().strip().optional(),
+  financials: projectedFields.extend({
+    annualPeriods: z.array(projectedAnnual).optional(),
+    balanceSheetAnnualPeriods: z.array(projectedAnnual).optional()
+  }),
+  periods: FinancialPeriodsSchema.pick({ periodType: true, latestFilingDate: true }).partial().strip().extend({
+    fiscalDate: projectedDate,
+    latestAvailableFiscalDate: projectedDate
+  }).optional(),
+  metadata: FinancialMetadataSchema.pick({ retrievedAt: true }).partial().strip().extend({
+    source: FinancialMetadataSchema.shape.provider.optional(),
+    providerIdentity: ProviderIdentitySchema.partial().strip().extend({ ticker: nullableNonEmptyString.optional() }).optional(),
+    completeness: CompletenessSchema.partial().strip().extend({
+      normalizedStatus: CompletenessSchema.shape.status.optional(),
+      missingFields: CompletenessSchema.shape.missingRequiredFields.optional(),
+      coreAnalysisAvailable: z.boolean().optional(),
+      historicalGrowthAvailable: z.boolean().optional()
+    }).optional()
+  })
+});

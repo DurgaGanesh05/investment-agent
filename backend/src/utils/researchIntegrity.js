@@ -14,6 +14,7 @@
  *   validateFinancialCandidates(candidatesOrText, facts) → FinancialValidationResult
  */
 
+import { FieldUnitMetadataSchema } from "../schemas/normalizedFinancialSchemas.js";
 import {
   isBalRecordEligible,
   resolveBalReportingBasis,
@@ -430,6 +431,127 @@ const isFieldMetadataVerifiedForFact = (fieldMetadata, field, factType) => {
   return true;
 };
 
+const isAnnualObservation = (period) => {
+  if (period?.periodType !== "Annual" || typeof period.fiscalDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(period.fiscalDate)) return false;
+  const date = new Date(period.fiscalDate + "T00:00:00Z");
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === period.fiscalDate;
+};
+
+// Supplied observations and calculation eligibility are distinct. Read the
+// normalized rows and already-computed metrics, never infer absence from facts.
+export const suppliedObservationAvailable = ({ financialData, financialMetrics, verifiedFacts }, field, scope, year, qualifier) => {
+  const financials = financialData?.financials;
+  if (!financials) return null;
+  const metric = Object.hasOwn(financialMetrics?.current ?? {}, field);
+  const balance = ["totalAssets", "totalCurrentAssets", "totalLiabilities", "totalCurrentLiabilities",
+    "totalDebt", "cashAndEquivalents", "totalShareholderEquity"].includes(field);
+  const current = metric ? financialMetrics.current : financials;
+  const annual = metric ? financialMetrics.annual
+    : balance ? financials.balanceSheetAnnualPeriods ?? financials.annualPeriods : financials.annualPeriods;
+  const cashFlow = CASH_FLOW_FINANCIAL_FIELDS.has(field);
+
+  const present = (row, period) => {
+    if (!row || !Object.hasOwn(row, field)) return null;
+    if (row[field] === null) return false;
+    if (!Number.isFinite(row[field])) return null;
+    if (period?.balConflict || period?.alignmentVerificationStatus === "INCOMPATIBLE") return null;
+    if (metric) {
+      // The calculator already enforced applicability and calculation eligibility.
+      // A stronger verification claim needs the corresponding authorized fact.
+      if (qualifier !== "verified") return true;
+      if (!Array.isArray(verifiedFacts)) return null;
+      const facts = verifiedFacts.filter(fact => fact?.field === field &&
+        fact.fiscalDate === period?.fiscalDate && fact.periodType === period?.periodType);
+      return facts.length === 1 && facts[0].factType === FACT_TYPE_MAP[field] &&
+        facts[0].canonicalValue === row[field] ? true : null;
+    }
+    const statement = cashFlow ? period?.cashFlowStatement : balance ? period?.balanceSheet : period?.incomeStatement;
+    if (statement && (statement.fiscalDate !== period.fiscalDate ||
+        (statement.periodType && statement.periodType !== "Annual"))) return null;
+    if (cashFlow && statement?.usable !== true) return statement?.usable === false ? false : null;
+    if (qualifier === "usable") {
+      // Only an explicit statement decision establishes usability. Scale
+      // verification alone says nothing about eligibility for a calculation.
+      return typeof statement?.usable === "boolean" ? statement.usable : null;
+    }
+    if (qualifier !== "verified") return true;
+    const metadata = row.fieldMetadata;
+    const meta = metadata?.[field];
+    if (!FieldUnitMetadataSchema.safeParse(meta).success || (period?.currency && meta.currency !== period.currency)) return null;
+    return isFieldMetadataVerifiedForFact(metadata, field, FACT_TYPE_MAP[field] ?? "currency");
+  };
+
+  const observations = [];
+  if (!year && scope !== "annual" && scope !== "historical") {
+    // Current raw values are from the selected paired snapshot. Never borrow
+    // metadata from a different year or from the independent balance timeline.
+    const periods = financials.annualPeriods;
+    const date = financialData.periods?.fiscalDate;
+    const paired = !metric && date && Array.isArray(periods)
+      ? periods.filter(row => row?.fiscalDate === date) : [];
+    const period = paired[0];
+    if (paired.length > 1 || (period && (!isAnnualObservation(period) ||
+        (financialData.periods.periodType && financialData.periods.periodType !== "Annual")))) return null;
+    if (cashFlow && period && Number.isFinite(current[field]) && current[field] !== period[field]) return null;
+    observations.push(present(current, period));
+  }
+  if (scope !== "current" && Array.isArray(annual)) {
+    for (const row of annual) {
+      if (!isAnnualObservation(row)) return null;
+      if (!year || row.fiscalDate.startsWith(year + "-")) observations.push(present(row, row));
+    }
+    if (year && observations.length > 1) return null;
+  }
+  if (observations.includes(true)) return true;
+  if (observations.includes(null) || (scope !== "current" && !Array.isArray(annual))) return null;
+  return false;
+};
+
+// Statement provenance only. A current balance in the paired snapshot and
+// a separately selected annual balance sheet need not have the same date.
+export const supportsStatementBasis = (data, subject, scope, year, basis, field) => {
+  const financials = data.financials;
+  const paired = financials?.annualPeriods;
+  const balances = scope === "current" ? paired : financials?.balanceSheetAnnualPeriods ?? paired;
+  const currentDate = scope === "current" ? data.periods?.fiscalDate : null;
+  if (scope === "current" && (!currentDate || data.periods.periodType !== "Annual")) return false;
+  const selected = rows => {
+    if (!Array.isArray(rows) || !rows.every(isAnnualObservation)) return [];
+    const matches = rows.filter(row => (!currentDate || row.fiscalDate === currentDate) &&
+      (!year || row.fiscalDate.startsWith(year + "-")));
+    if ((year || currentDate) && matches.length !== 1) return [];
+    return new Set(matches.map(row => row.fiscalDate)).size === matches.length ? matches : [];
+  };
+  const supports = (row, key) => {
+    const statement = row[key];
+    if (!statement || statement.fiscalDate !== row.fiscalDate || row.balConflict ||
+        row.alignmentVerificationStatus === "INCOMPATIBLE" || statement.usable === false ||
+        (statement.periodType && statement.periodType !== "Annual") ||
+        (key === "cashFlowStatement" && statement.usable !== true)) return false;
+    if (row.incomeStatement && row.balanceSheet &&
+        (row.incomeStatement.fiscalDate !== row.balanceSheet.fiscalDate ||
+         row.incomeStatement.consolidated !== row.balanceSheet.consolidated)) return false;
+    const actual = key === "balanceSheet" ? resolveBalReportingBasis(row) : row.reportingBasis;
+    const consolidated = basis === "CONSOLIDATED";
+    return actual === basis && statement.consolidated === consolidated &&
+      (row.consolidated == null || row.consolidated === consolidated) &&
+      (!field || (Number.isFinite(row[field]) && (!currentDate || row[field] === financials[field])));
+  };
+  if (subject === "balanceSheet") {
+    const rows = selected(balances);
+    return rows.length > 0 && rows.every(row => supports(row, subject));
+  }
+  const rows = selected(paired);
+  if (!rows.length) return false;
+  if (subject !== "all" && subject !== "common") return rows.every(row => supports(row, subject));
+  const independent = selected(balances);
+  return independent.length > 0 && independent.every(row => supports(row, "balanceSheet")) &&
+    rows.every(row => supports(row, "incomeStatement") && supports(row, "balanceSheet") &&
+      (subject !== "all" || !row.cashFlowStatement || supports(row, "cashFlowStatement"))) &&
+    (subject !== "common" || (rows.length === independent.length &&
+      rows.every(row => independent.some(other => other.fiscalDate === row.fiscalDate))));
+};
+
 export const buildVerifiedFacts = (financialData, financialMetrics) => {
   /** @type {VerifiedFact[]} */
   const facts = [];
@@ -445,9 +567,7 @@ export const buildVerifiedFacts = (financialData, financialMetrics) => {
   };
 
   const addPeriodFact = (field, value, period, fieldMetadata = null) => {
-    if (!period || period.periodType !== "Annual" || typeof period.fiscalDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(period.fiscalDate)) return;
-    const date = new Date(`${period.fiscalDate}T00:00:00Z`);
-    if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== period.fiscalDate) return;
+    if (!isAnnualObservation(period)) return;
     if (typeof value !== "number" || !Number.isFinite(value)) return;
     const factType = FACT_TYPE_MAP[field];
     if (!factType) return;
@@ -913,15 +1033,35 @@ export const validateFinancialCandidates = (candidatesOrText, verifiedFacts) => 
   // Non-numeric historical direction claims still require a real, non-null
   // D2 change/growth metric. Do not let "zero candidates" accept them blindly.
   if (sourceText) {
-    const trendPattern = /(?:return\s+on\s+assets|liability[-\s]+to[-\s]+asset\s+ratio|cash[-\s]+to[-\s]+liability\s+ratio|net\s+(?:profit\s+)?margin|revenue|net\s+income|eps|cash|liabilities)\s+(?:increased|declined|grew|rose|fell|improved)\s+(?:in\s+)?(?:fiscal\s+)?(?:19|20)\d{2}\b/gi;
+    const trendPattern = /(return\s+on\s+assets|liability[-\s]+to[-\s]+asset\s+ratio|cash[-\s]+to[-\s]+liability\s+ratio|net\s+(?:profit\s+)?margin|revenue|net\s+income|eps|cash|liabilities)\s+(increased|decreased|declined|grew|rose|fell|improved|deteriorated)\s+(?:in\s+)?(?:fiscal\s+(?:year\s+)?|financial\s+year\s+|fy\s*)?((?:19|20)\d{2})\b/gi;
+    const improvementFields = new Set([
+      "revenueGrowth", "netIncomeGrowth", "epsGrowth", "netProfitMarginChange", "returnOnAssetsChange"
+    ]);
     let trend;
     while ((trend = trendPattern.exec(sourceText)) !== null) {
-      const { text: context } = claimContext(sourceText, trend.index);
-      const years = claimYears(context);
-      const field = hintedField(trend[0]);
-      const eligible = facts.filter((fact) => fact && years.length === 1 && fact.periodType === "Annual" && fact.fiscalDate?.startsWith(`${years[0]}-`) && fact.field === field);
-      const direction = decrease.test(trend[0]) ? -1 : 1;
-      const matched = eligible.length === 1 && Number.isFinite(eligible[0].canonicalValue) && Math.sign(eligible[0].canonicalValue) === direction ? eligible[0] : null;
+      const [claim, measure, verb, year] = trend;
+      const { text: context, start } = claimContext(sourceText, trend.index);
+      const prefix = context.slice(0, trend.index - start).trim();
+      const suffix = context.slice(trend.index - start + claim.length).trim();
+      // Only a complete evidence disclaimer. Other clauses and fields are still checked.
+      if (!suffix && /^the data do not establish whether$/i.test(prefix)) continue;
+
+      // Use a common movement verb for field lookup only. The original verb
+      // determines direction; a positive financial level never proves growth.
+      const field = hintedField(measure + " increased");
+      const evaluative = /^(improved|deteriorated)$/i.test(verb);
+      const direction = decrease.test(verb) || /^deteriorated$/i.test(verb) ? -1 : 1;
+      const years = claimYears(context.replace(/\bFY(?=\d{4}\b)/gi, "FY "));
+      const basis = context.match(/\b(?:standalone|consolidated)\b/gi) ?? [];
+      const eligible = facts.filter(fact => fact?.field === field && fact.periodType === "Annual" &&
+        typeof fact.fiscalDate === "string" && fact.fiscalDate.startsWith(year + "-"));
+      const fact = eligible.length === 1 ? eligible[0] : null;
+      const matched = isDerivedMovement(field) && (!evaluative || improvementFields.has(field)) &&
+        years.length === 1 && years[0] === year &&
+        !/\b(?:Q[1-4]|quarter(?:ly)?)\b|\d{4}[-/]\d/i.test(context) &&
+        isAnnualObservation(fact) && fact.factType === FACT_TYPE_MAP[field] &&
+        (!basis.length || (basis.length === 1 && fact.reportingBasis === basis[0].toUpperCase())) &&
+        Number.isFinite(fact.canonicalValue) && Math.sign(fact.canonicalValue) === direction ? fact : null;
       const candidate = { rawText: trend[0], startIndex: trend.index, endIndex: trend.index + trend[0].length, inferredNotation: "historical_direction" };
       if (matched && !isDirectionalProjectionContext(sourceText, trend.index)) supported.push({ candidate, matchedFact: { ...matched } });
       else unsupported.push({ candidate, reason: "unsupported_historical_direction" });
@@ -1022,7 +1162,9 @@ export const validateFinancialCandidates = (candidatesOrText, verifiedFacts) => 
         if (year) return fact.periodType === "Annual" && typeof fact.fiscalDate === "string" && fact.fiscalDate.startsWith(`${year}-`);
         return !fact.fiscalDate;
       });
-      const hasMatchingBasis = matchingFacts.some((fact) => fact.reportingBasis === claimedBasis);
+      const hasMatchingBasis = matchingFacts.length === 1 &&
+        matchingFacts[0].reportingBasis === claimedBasis && Number.isFinite(matchingFacts[0].canonicalValue) &&
+        (!year || isAnnualObservation(matchingFacts[0]));
       if (!hasMatchingBasis) {
         const basisStart = start + basisMatch.index;
         unsupported.push({

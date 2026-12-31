@@ -389,3 +389,34 @@ test("7. Logger and redactSecrets redact Basic, Token, ApiKey/Api-Key, Bearer, m
     assert.equal(combinedLogs.includes(secretFragment), false, `Credential leaked: ${secretFragment}`);
   }
 });
+
+for (const kind of ["different", "identical", "empty", "unset"]) {
+  test("Cloudflare exact redaction with " + kind + " credentials", t => {
+    const ai = "synthetic-credential-alpha";
+    const db = kind === "identical" ? ai : ai + "-longer";
+    const enabled = kind === "different" || kind === "identical";
+    for (const [key, token] of [["CLOUDFLARE_API_TOKEN", ai], ["CLOUDFLARE_D1_API_TOKEN", db]]) {
+      const old = process.env[key];
+      t.after(() => { if (old === undefined) delete process.env[key]; else process.env[key] = old; });
+      if (kind === "unset") delete process.env[key];
+      else process.env[key] = enabled ? token : "";
+    }
+    const raw = ai + " " + db;
+    const expected = enabled ? "[REDACTED] [REDACTED]" : raw;
+    const stream = { write(line) { assert.ok(!enabled || !line.includes(ai)); } };
+    const log = createLogger({ level: "debug", stdout: stream, stderr: stream });
+    assert.equal(redactSecrets(raw), expected);
+    const entry = runWithRequestContext({ requestId: ai }, () => log.error(raw, {
+      message: new Error(raw).message, nested: { raw }, values: [raw, { raw }],
+      authorization: raw, error: new Error(raw), [db]: raw
+    }));
+    assert.equal(entry.requestId, enabled ? "[REDACTED]" : ai);
+    assert.equal(entry.event, expected);
+    assert.equal(entry.message, expected);
+    assert.equal(entry.nested, "[OMITTED]");
+    assert.equal(entry.error, "[OMITTED]");
+    assert.deepEqual(entry.values, [expected, "[OMITTED]"]);
+    assert.equal(entry.authorization, undefined);
+    assert.equal(log.info("ordinary", { detail: raw }).detail, expected);
+  });
+}

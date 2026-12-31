@@ -123,6 +123,12 @@ test("1 & 6 & 7. HDFC BANK computes bankingOperatingIncome, niiShare, nonInteres
   assert.equal(Object.hasOwn(metrics.annual[0], "epsGrowth"), false);
   assert.equal(Object.hasOwn(metrics.annual[0], "liabilityGrowth"), false);
 
+  const facts = buildVerifiedFacts(data, metrics);
+  assert.equal(data.financials.annualPeriods.length, 2);
+  const movement = validateFinancialCandidates("Net income improved in 2026.", facts);
+  assert.equal(movement.valid, false);
+  assert.equal(movement.unsupported[0].reason, "unsupported_historical_direction");
+
   // Unavailable metrics must not exist / be calculated
   assert.equal(metrics.current.costToIncomeRatio, undefined);
   assert.equal(metrics.current.ppop, undefined);

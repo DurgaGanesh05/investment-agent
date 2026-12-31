@@ -257,7 +257,7 @@ test("concurrent invocations keep drafts isolated and cancellation leaves the ot
       assert.equal(calls.length, 4);
       for (const name of ["A", "B"]) {
         const correction = calls.find(text => text.startsWith(`Prompt ${name}\n\n`));
-        assert.match(correction, /Remove all financial numbers/);
+        assert.match(correction, name === "A" ? /Remove all financial numbers/ : /Use only verified facts/);
       }
       const outputRejections = entries.filter(entry => entry.event === "research_validation" && entry.stage === "output");
       assert.deepEqual(outputRejections.map(entry => [entry.requestId, entry.fieldPath]), [

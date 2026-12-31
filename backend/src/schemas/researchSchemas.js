@@ -124,7 +124,7 @@ const validateParsedNodeOutput = (schema, validatedData, nodeName, options) => {
   let integrityData = validatedData;
   let narrativeFields;
   if (reportBoundary) {
-    const narrativeResult = validateFinancialNarratives(validatedData);
+    const narrativeResult = validateFinancialNarratives(validatedData, options);
     if (!narrativeResult.valid) {
       const malformed = ["MALFORMED_NARRATIVE", "SCHEMA_INVENTORY_MISMATCH"].includes(narrativeResult.category);
       if (malformed) {
@@ -191,7 +191,7 @@ const MAX_REPAIR_REJECTIONS = 32;
 const MAX_REPAIR_TARGETS = 3;
 const ineligibleRepair = (reason) => ({ eligible: false, reason, targets: [] });
 
-const planFinancialRepair = (draft, verifiedFacts) => {
+const planFinancialRepair = (draft, verifiedFacts, options) => {
   const selection = selectModelNarratives(draft);
   if (!selection.valid) return ineligibleRepair("narrative_inventory_unavailable");
   if (!Array.isArray(verifiedFacts)) return ineligibleRepair("verified_facts_unavailable");
@@ -205,7 +205,7 @@ const planFinancialRepair = (draft, verifiedFacts) => {
   if (serialized.length > MAX_REPAIR_SERIALIZED_CHARS) return ineligibleRepair("input_limit");
 
   const rejections = [];
-  for (const { path, category } of iterateNarrativeRejections(draft, fields)) {
+  for (const { path, category } of iterateNarrativeRejections(draft, fields, options)) {
     if (!paths.has(path) || !isNarrativeRejectionCategory(category) || category === "NARRATIVE_LIMIT_EXCEEDED") {
       return ineligibleRepair("unlocatable_rejection");
     }
@@ -270,7 +270,7 @@ export const prepareInitialNodeOutput = (schema, data, nodeName, options = {}, a
     let repairPlan;
     try {
       assertActive?.();
-      repairPlan = planFinancialRepair(draft, options.verifiedFacts);
+      repairPlan = planFinancialRepair(draft, options.verifiedFacts, options);
       assertActive?.();
     } catch {
       repairPlan = ineligibleRepair("planning_unavailable");

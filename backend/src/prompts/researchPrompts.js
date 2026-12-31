@@ -552,7 +552,8 @@ ${NO_FUTURE_CLAIMS_RULES}
 
 NARRATIVE RULES (override any other instruction):
 - All narrative fields, including every array item and assessment, must be qualitative: never state financial figures, currency amounts, ratios, multiples, percentages, numerical changes, comparisons or forecasts, even if verified. Financial numbers are delivered separately by the backend. Clearly nonfinancial dates and identifiers are permitted; never invent facts.
-- Ground financial claims in given data; note unavailable values. Never assert valuation or fair-value comparisons. Never name peers or give industry averages.
+- Ground business, financial and competitive advantage claims in issuer evidence. Discuss market pressures qualitatively (Competition may increase funding costs). Note gaps. Never guarantee gains.
+- Never name or compare other companies. No relative performance, rankings, industry averages, sector medians, benchmarks or investment actions. Never assert valuation or fair-value comparisons. State limits separately ("Peer evidence is unavailable").
 - Do not assert external events as facts in any narrative; discuss risks or hypothetical future scenarios instead. Source evidence is provided separately.
 
 Return ONLY valid JSON with this exact shape:

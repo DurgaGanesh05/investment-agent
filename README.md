@@ -323,3 +323,24 @@ GitHub: https://github.com/DurgaGanesh05
 # License
 
 This project is provided for educational purposes as part of an AI engineering assignment.
+
+## Optional Cloudflare correction accounting (disabled)
+
+Cloudflare is eligible only for the graph's single full-report validation correction when the first local Groq correction reservation is refused before any correction dispatch. There is no initial-generation fallback or inference retry. Keep `CLOUDFLARE_CORRECTION_MODE=disabled` pending separate infrastructure, verification and activation approvals.
+
+### Deployment prerequisites
+
+- Use Workers Free with exclusive AI allocation ownership, one logical deployment and one authoritative D1 database shared by all replacement processes. Other applications and direct account use are invisible to the ledger. The 6,000-Neuron ceiling is an application control. Cloudflare enforces the account allocation.
+- After separate approval, provision D1 and apply `backend/migrations/001_cloudflare_neurons.sql` once. The migration creates **no balance**. Never seed it in startup code, automatic redeploys or migrations. Keep database identity and provisioning history under operator control. Do not allow account or database changes while work is outstanding.
+- Under maintenance with all producers stopped, verify exclusive ownership, no unresolved earlier operations and either an authorized opening allowance or a verified clean reset at 00:00 UTC. A separately authorized operator must insert one opening record. Use op `opening-v1`, state `opening`, reserved 0, day and closed_day equal to the verified UTC day (integer Unix seconds divided by 86400, floored), and amount equal to 6000 minus the authorized available application allowance. Only a verified full opening permits amount 0. Bind the opening to the intended day and verify the stored row before enabling traffic.
+- Use the settings listed in `backend/.env.example` with a separate restricted D1 write credential and a separate inference credential. The only recognized opt-in mode is `exclusive-single-instance`. Never log tokens, SQL responses, financial data or prompts. Verify actual D1 REST behavior, account permissions, project quotas and deployed latency before any activation.
+
+### Admission and recovery
+
+D1 must acknowledge the exact new operation via a single conditional write before inference. Each reservation has a random UUID. The only stored fields are operation ID, UTC opening and closing days, reservation, accounting state and charge. Active same-process operations remain counted. Unknown pending work, including another process's in-flight work, blocks new admission. Time alone never releases a hold. Rollover preserves unresolved exposure and counts cross-day settlement on the closing day too. Duplicate IDs never authorize replay.
+
+A cancelled or failed write can commit. Never resubmit inference to resolve an accounting error. For a pending or uncertain row, disable fallback and drain all producers. With separately authorized operator access, inspect the original database and operation ID. Verify the admission day, reservation, last committed state and independent evidence of non-dispatch or exact billing. Release only a proven undispatched operation. Record verified consumption against the original ID and day, preserving higher credible exposure and cross-day accounting. Require a conditional state transition, review its returned row and recheck the ledger before resuming. An unresolved conflict or unavailable evidence requires continued refusal and operator escalation. Never clear a lockout by aging, deleting records, recreating the database, changing its ID, or treating stale analytics as billing proof. If state is missing or rolled back, restore and reconcile trusted history before resuming. No automatic recovery tool is provided.
+
+Documented daily exhaustion (3036) closes the affected day. Temporary capacity (3040) keeps a conservative charge without closing the day. Other ambiguous failures can leave accounting uncertain. The ledger preserves operation history for deduplication. Monitor storage and rows read as history grows. No automatic pruning is enabled.
+
+Cloudflare attempts allow 12–15 seconds depending on remaining deadlines. Each D1 round trip is bounded separately at 1.5 seconds, with 500 ms reserved for finalization. These are engineering budgets pending live measurements. Render cold starts can consume frontend time before the handler starts. Process shutdown can interrupt pending inference, and the application's separate process-local admission counters reset on restart. The durable hold contains billing uncertainty but cannot prevent upstream processing or recover lost provider responses.

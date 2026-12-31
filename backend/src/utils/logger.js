@@ -64,10 +64,14 @@ export const redactSecrets = (text) => {
 
   let clean = text;
 
-  for (const secret of [env.groqApiKey, env.indianApiApiKey, env.tavilyApiKey]) {
-    if (typeof secret === "string" && secret.length > 0) {
-      clean = clean.replaceAll(secret, "[REDACTED]");
-    }
+  // Redact even when fallback configuration is disabled or incomplete.
+  // Replace longer values first in case one credential prefixes another.
+  const secrets = [env.groqApiKey, env.indianApiApiKey, env.tavilyApiKey,
+    process.env.CLOUDFLARE_API_TOKEN, process.env.CLOUDFLARE_D1_API_TOKEN]
+    .filter(value => typeof value === "string" && value.length > 0)
+    .sort((a, b) => b.length - a.length);
+  for (const secret of secrets) {
+    clean = clean.replaceAll(secret, "[REDACTED]");
   }
 
   clean = clean.replace(/gsk_[A-Za-z0-9_-]+/g, "[REDACTED]");
@@ -141,7 +145,7 @@ const sanitizeMetadata = (meta) => {
     if (key === "requestId" || key === "timestamp" || key === "level" || key === "event") {
       continue;
     }
-    if (isSensitiveKeyName(key)) {
+    if (isSensitiveKeyName(key) || redactSecrets(key) !== key) {
       continue;
     }
     if (rawValue === undefined) {
@@ -165,10 +169,11 @@ export const createLogger = ({
       return null;
     }
 
-    const resolvedRequestId =
+    const requestId =
       typeof meta?.requestId === "string" && meta.requestId
-        ? sanitizeString(meta.requestId)
+        ? meta.requestId
         : getRequestId();
+    const resolvedRequestId = requestId && sanitizeString(requestId);
 
     const entry = {
       timestamp: new Date().toISOString(),

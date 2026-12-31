@@ -25,6 +25,8 @@ const allowedValues = new Set([
 ]);
 
 const narrativeCategories = new Set([
+  "UNSUPPORTED_FINANCIAL_AVAILABILITY", "UNSUPPORTED_FINANCIAL_GUARANTEE",
+  "UNSUPPORTED_STATEMENT_BASIS", "UNSUPPORTED_BANKING_DEFINITION", "ISSUER_IDENTITY_MISMATCH",
   "UNSUPPORTED_INVESTMENT_ACTION", "UNSUPPORTED_PEER_CLAIM", "UNSUPPORTED_VALUATION_CLASSIFICATION",
   "FINANCIAL_NUMBER", "AMBIGUOUS_NUMBER", "NARRATIVE_LIMIT_EXCEEDED"
 ]);
@@ -39,6 +41,13 @@ export const isVerifiedFactRejectionReason = (reason) => matcherReasons.has(reas
 const narrativePath = /^(?:overview|industry|investmentThesis|bullCase|bearCase|reasoning|fundamentalAssessment\.(?:businessQuality|competitiveAdvantage|financialHealth)|(?:strengths|risks|keyCatalysts|keyConcerns)\[(?:0|[1-9]\d?|1[01]\d|12[0-7])\])$/u;
 // Keep metadata out of the error's serializable properties.
 const financialRejections = new WeakMap();
+
+// Only expose a routing key. Keep paths and matcher details private.
+export const financialCorrectionCategory = (error) => {
+  const rejection = financialRejections.get(error);
+  if (rejection?.validatorSource === "verified_fact_matcher") return "VERIFIED_FACT_MISMATCH";
+  return rejection?.validationCategory ?? "unknown";
+};
 
 export const recordFinancialRejection = (error, { validatorSource, validationCategory, fieldPath, rejectionReason }) => {
   const narrative = validatorSource === "financial_narrative_validator";

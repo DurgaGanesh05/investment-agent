@@ -80,7 +80,8 @@ test("overall deadline during acquisition returns one structured 504 without a G
 test("dispatched Groq reservation survives consumer timeout and reconciles late usage", async () => {
   const oldKey = env.groqApiKey; env.groqApiKey = "synthetic";
   const limiter = createGroqTpmLimiter();
-  const deadline = createRequestDeadline(25);
+  // Leave the required >500 ms at admission, then expire during the pending SDK call.
+  const deadline = createRequestDeadline(750);
   let release, started;
   const entered = new Promise(resolve => { started = resolve; });
   setGroqClient({ chat: { completions: { create: async () => { started(); return await new Promise(resolve => { release = resolve; }); } } } });

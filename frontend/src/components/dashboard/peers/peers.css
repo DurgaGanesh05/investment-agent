@@ -1,0 +1,30 @@
+.peer-workspace { display:grid; gap:1.5rem; overflow-wrap:anywhere; font-size:.91rem; }
+.peer-workspace :is(button,input,select) { scroll-margin-block:10rem 2rem; min-width:0; }
+.peer-workspace form,.peer-results { min-width:0; padding:clamp(.9rem,2vw,1.5rem); border:1px solid var(--color-line); border-radius:.4rem; background:var(--color-panel); }
+.peer-primary { display:grid; gap:.25rem; margin-bottom:1.2rem; }
+.peer-primary strong,.peer-results [role=status] { font:400 1.5rem/1.25 var(--font-display); }
+.peer-primary span:last-child,.peer-meta { color:var(--color-muted); font:.8rem var(--font-mono); }
+.peer-input { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:.25rem .7rem; margin-top:.75rem; }
+.peer-input label { grid-column:1/-1; }
+.peer-input button,.peer-add { color:var(--color-accent); cursor:pointer; min-height:44px; }
+.peer-workspace .search-input { font-size:1rem; padding:.55rem; min-height:2.9rem; }
+.peer-workspace .primary-button { padding:.7rem 1rem; }
+.peer-workspace .peer-note { color:var(--color-muted); font-size:.82rem; margin:1rem 0; }
+.peer-workspace [role=alert] { color:var(--color-negative); }
+.peer-results ul { margin:1rem 0 1.5rem; display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr)); gap:.75rem; }
+.peer-results li { display:grid; align-content:start; background:var(--color-canvas); padding:.8rem; border-left:2px solid var(--color-accent); }
+.peer-results li span { color:var(--color-muted); font-size:.8rem; }
+.peer-results li button { margin-top:.5rem; }
+.peer-results select { margin:.45rem 0 .9rem; }
+.peer-selected { display:none; }
+@media(max-width:30rem) {
+  .peer-selected { display:block; font-weight:600; }
+}
+.peer-results dl { margin-top:1rem; }
+.peer-results dl div { display:flex; flex-wrap:wrap; justify-content:space-between; gap:.4rem; padding:.9rem 0; border-top:1px solid var(--color-line); }
+.peer-results dd { font:500 1.05rem var(--font-mono); }
+.peer-results .peer-reason { font:inherit; color:var(--color-muted); }
+.peer-median { color:var(--color-accent); }
+@media(min-width:68rem) {
+  .peer-workspace:has(.peer-results) { grid-template-columns:minmax(0, .85fr) minmax(0, 1.15fr); align-items:start; gap:1rem; }
+}

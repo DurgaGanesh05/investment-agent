@@ -8,7 +8,7 @@ import { createGroqTpmLimiter } from "../src/services/groqTpmLimiter.js";
 import { ANALYSIS_COMPLETION_BUDGET, executeNodeWithValidationRetry, runInvestmentResearchWorkflow } from "../src/langgraph/investmentResearchGraph.js";
 import { MINIMUM_RESEARCH_RESERVATION } from "../src/controllers/researchController.js";
 import { buildAnalysisPrompt } from "../src/prompts/researchPrompts.js";
-import { buildMeasurementFixtures } from "./fixtures/promptMeasurementFixtures.js";
+import { buildMeasurementFixtures, historicalPrompt } from "./fixtures/promptMeasurementFixtures.js";
 import { calculateFinancialMetrics } from "../src/services/financialMetricsService.js";
 import { GLOBAL_COMPANY_FIXTURES, toLegacyFinancialData } from "./fixtures/globalCompanyFixtures.js";
 
@@ -44,11 +44,10 @@ test("candidate budget scenarios match the production limiter without changing c
   const expected = [...baseline.rows, { id: "actual_financial_retry", inputEstimate: 3458 }, { id: "actual_event_retry", inputEstimate: 3431 }];
   for (const f of fixtures) {
     const prompt = promptFor(f);
-    const policyLine = "- Do not assert external events as facts in any narrative; discuss risks or hypothetical future scenarios instead. Source evidence is provided separately.\n";
     const input = estimateMessagesTokens([{ role: "user", content: prompt }]).estimatedInputTokens;
-    const historical = estimateMessagesTokens([{ role: "user", content: prompt.replace(policyLine, "") }]).estimatedInputTokens;
+    const historical = estimateMessagesTokens([{ role: "user", content: historicalPrompt(prompt) }]).estimatedInputTokens;
     assert.equal(historical, baseline.rows.find(row => row.id === f.id).inputEstimate);
-    assert.ok(input - historical >= 40 && input - historical <= 41);
+    assert.equal(input - historical, 117);
   }
   for (const item of expected) {
     const row = scenarios.rows.find(entry => entry.id === item.id);

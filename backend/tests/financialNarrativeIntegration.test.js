@@ -7,7 +7,8 @@ import { setGroqClient, resetGroqClient, setGroqTpmLimiter } from "../src/servic
 import { createGroqTpmLimiter } from "../src/services/groqTpmLimiter.js";
 import { calculateFinancialMetrics } from "../src/services/financialMetricsService.js";
 import { GLOBAL_COMPANY_FIXTURES, toLegacyFinancialData } from "./fixtures/globalCompanyFixtures.js";
-import { selectModelNarratives, validateFinancialNarratives } from "../src/utils/financialNarrativeValidator.js";
+import { iterateNarrativeRejections, selectModelNarratives, validateFinancialNarratives } from "../src/utils/financialNarrativeValidator.js";
+import { buildVerifiedFacts } from "../src/utils/researchIntegrity.js";
 import { buildMeasurementFixtures } from "./fixtures/promptMeasurementFixtures.js";
 
 const valid = () => ({ overview: "Durable business.", industry: "Technology", strengths: ["Scale", "Network"], risks: ["Competition", "Supply"], fundamentalAssessment: { businessQuality: "Durable", competitiveAdvantage: "Scale", financialHealth: "Stable" }, keyCatalysts: ["Demand", "Innovation"], keyConcerns: ["Competition", "Execution"], investmentThesis: "Balanced", bullCase: "Demand improves", bearCase: "Demand weakens", recommendation: "Hold", confidence: 50, reasoning: "Balanced risks" });
@@ -391,4 +392,122 @@ test("direct investment actions cannot be substituted for deterministic rating e
   }
   assert.equal(validateNodeOutput(CombinedAnalysisSchema, bad("Execution risks remain material."), "analysis").overview,
     "Execution risks remain material.");
+});
+
+test("banking risk policy at the narrative and combined boundaries, including the 24 diagnostic cases", async () => {
+  const bank = (await buildMeasurementFixtures()).find(f => f.id === "bank_partial_three_evidence");
+  const options = { verifiedFacts: buildVerifiedFacts(bank.data, bank.metrics), externalResearch: bank.evidence };
+  const cases = [
+    [false, "The bank outperforms its peers."],
+    [false, "It ranks first among competitors."],
+    [false, "Returns exceed the industry average."],
+    [false, "Profitability exceeds the sector median."],
+    [false, "Its margins exceed those of other banks."],
+    [false, "Rivals earn lower margins."],
+    [true, "Competition may raise funding costs."],
+    [true, "Competitors may intensify pricing pressure."],
+    [true, "Peer evidence is unavailable."],
+    [true, "Peer comparisons cannot be established."],
+    [true, "Industry-wide liquidity stress may raise funding costs."],
+    [false, "It does not outperform peers."],
+    [true, "If peers cut fees, retention may suffer."],
+    [false, "The bank competes against new entrants."],
+    [true, "The bank competes in retail lending."],
+    [false, "The bank competes  with other lenders."],
+    [true, "PEER–GROUP results are unavailable."],
+    [true, "The bank faces competitive pressure."],
+    [true, "The industry benchmark is unavailable."],
+    [true, "Outperformance relative to other lenders is unverified."],
+    [false, "The bank has a higher profit margin than other lenders."],
+    [false, "The bank competes with other lenders."],
+    [false, "The bank may compete against other lenders."],
+    [true, "Peer-to-peer lending may attract scrutiny."],
+    [true, "Available data does not establish relative financial performance."],
+    [false, "Peer data is unavailable, but the bank outperforms other lenders."],
+    [false, "Although benchmarks are unavailable, the company is clearly superior."],
+    [false, "The bank does not outperform its peers."],
+    [false, "The company may have higher margins than its rivals."],
+    [false, "The bank competes\twith Example Bank."],
+    [false, "The issuer ranks first in its sector."],
+    [false, "The bank is a leading lender."],
+    [false, "Peer evidence is unavailable. Margins exceed those of other banks."],
+    [true, "The issuer has higher costs than last year."],
+    [false, "The issuer is financially stronger than competing institutions."],
+    [false, "Pricing is better than industry standards."],
+    [false, "The bank leads the market."],
+    [false, "The firm may underperform."],
+    [false, "The company is the market leader."],
+    [false, "The company has superior financial strength."],
+    [false, "The bank outperforms; other lenders lag."],
+    [false, "The issuer trades at a premium to other companies."],
+    [true, "ＰＥＥＲ‑ＴＯ‑ＰＥＥＲ lending may raise costs."],
+    [true, "Competitors may increase customer acquisition costs."],
+    [true, "Competition for deposits may raise funding costs."],
+    [false, "Peer evidence is unavailable, yet profits exceed sector norms."],
+    [false, "The bank has worse returns than similar institutions."],
+    [false, "Financial strength is inferior to that of competing banks."],
+    [false, "The firm holds a leading position."],
+    [false, "Its relative valuation looks attractive."],
+    [false, "Net margins beat the SECTOR—MEDIAN."],
+    [false, "It COMPETES   \tAGAINST New Bank."],
+    [false, "The bank competes\nwith New Bank."],
+    [false, "Its profitability exceeds the sector; median by far."],
+    [false, "It is stronger than other\nlenders."],
+    [false, "Peer-to-peer lending is more profitable than competing institutions."],
+    [false, "Peer comparisons cannot be established and yet the bank leads the market."],
+    [false, "The bank may rank first in its market."],
+    [false, "A rival earns higher returns."],
+    [false, "Its margins exceed the industry’s benchmark."],
+    [true, "Industry-wide pressures could increase funding costs."],
+    [true, "Competitors could hurt customer retention."],
+    [true, "Competition for funding may increase pricing pressure."],
+    [true, "Comparative information is unavailable."],
+    [true, "Relative financial performance cannot be established."],
+    [true, "Competition could lead to lower margins."],
+    [true, "Peer evidence is unavailable. Competition may intensify."],
+    [false, "Market-leading AI GPU architecture and software ecosystem"]
+  ];
+  for (const [allowed, text] of cases) {
+    const draft = valid();
+    draft.risks.push(text);
+    const result = validateFinancialNarratives(draft);
+    const validate = () => validateNodeOutput(CombinedAnalysisSchema, draft, "analysis node", options);
+    if (allowed) {
+      assert.equal(result.valid, true, text);
+      assert.deepEqual(validate(), draft);
+    } else {
+      assert.deepEqual(result, { valid: false, category: "UNSUPPORTED_PEER_CLAIM", path: "risks[2]" }, text);
+      assert.throws(validate, { code: "UNSUPPORTED_FINANCIAL_CLAIM", statusCode: 502 }, text);
+    }
+  }
+});
+
+test("competition qualifications do not exempt financial facts, events, governance or other fields", () => {
+  for (const [suffix, code] of [
+    ["Revenue was $123.", "UNSUPPORTED_FINANCIAL_CLAIM"],
+    ["Standalone working capital is limited.", "UNSUPPORTED_FINANCIAL_CLAIM"],
+    ["The company completed the acquisition of TargetBeta.", "UNSUPPORTED_EVENT_STATUS_CLAIM"],
+    ["The board has independent directors.", "UNSUPPORTED_EVENT_STATUS_CLAIM"]
+  ]) {
+    const draft = bad("Peer evidence is unavailable. " + suffix);
+    assert.throws(() => validateNodeOutput(CombinedAnalysisSchema, draft, "analysis node",
+      { verifiedFacts: [], externalResearch: proposed }), { code });
+  }
+  const draft = bad("Peer comparisons cannot be established.");
+  draft.risks[1] = "Rivals earn lower margins. It ranks first. Revenue was $123.";
+  const failures = [...iterateNarrativeRejections(draft, selectModelNarratives(draft).fields)];
+  assert.deepEqual(failures.map(f => [f.category, f.path]), [
+    ["UNSUPPORTED_PEER_CLAIM", "risks[1]"], ["UNSUPPORTED_PEER_CLAIM", "risks[1]"], ["FINANCIAL_NUMBER", "risks[1]"]
+  ]);
+  assert.throws(() => validateNodeOutput(CombinedAnalysisSchema, draft, "analysis node"), { code: "UNSUPPORTED_FINANCIAL_CLAIM" });
+});
+
+test("qualitative competition risk succeeds without correction and a prohibited comparison still gets one retry", async () => {
+  const accepted = bad("Competitors may intensify pricing pressure.");
+  for (const outputs of [[accepted], [bad("Rivals earn lower margins."), accepted]]) {
+    await withGroq(outputs, async count => {
+      assert.deepEqual(await execute(), accepted);
+      assert.equal(count(), outputs.length);
+    });
+  }
 });

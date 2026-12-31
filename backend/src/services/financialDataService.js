@@ -8,6 +8,7 @@ import { FINANCIAL_PROVIDER_SOURCE } from "./providers/indianApiProvider.js";
 import { indianApiConfigurationKey, assertIndianApiConfiguration } from "./providers/indianApiConfiguration.js";
 import { indianApiFinancialAdapter, assertIndianApiStockStructure } from "./providers/indianApiFinancialAdapter.js";
 import { readVerifiedIndianApiStock } from "./providers/indianApiDiscoveryProvider.js";
+import { ResearchFinancialProjectionSchema } from "../schemas/normalizedFinancialSchemas.js";
 import { normalizeFinancialBundle } from "./financial/financialNormalizationService.js";
 import {
   selectAnnualPeriods
@@ -241,7 +242,15 @@ export const assertCompleteFinancialData = (financialData) => {
 
 // Research can describe partial coverage, but never accept contradictory
 // statements, incompatible currencies, or an unidentified issuer type.
+const assertFinancialProjection = data => {
+  if (!ResearchFinancialProjectionSchema.safeParse(data).success) {
+    throw new AppError("The financial data is incomplete for this request.", 502, "FINANCIAL_DATA_INCOMPLETE");
+  }
+  return data;
+};
+
 export const assertResearchFinancialReadiness = (financialData) => {
+  assertFinancialProjection(financialData);
   const completeness = assessFinancialDataCompleteness(financialData);
   const blocking = completeness.missingFields.filter(field =>
     !field.startsWith('financials.annualPeriods') && field !== 'market.price');
@@ -324,7 +333,7 @@ const assertCacheSnapshotIntegrity = (data, ticker, adapter) => {
   if (!source || usableText(identity.provider) !== source || (declared && declared !== source)) {
     throw new AppError("Financial data provider does not match the selected adapter.", 502, "PROVIDER_IDENTITY_MISMATCH");
   }
-  return data;
+  return assertFinancialProjection(data);
 };
 
 /**

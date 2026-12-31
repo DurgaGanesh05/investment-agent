@@ -2,6 +2,22 @@ import { logger } from "./logger.js";
 
 export const DEFAULT_SHUTDOWN_TIMEOUT_MS = 10_000;
 
+// A disconnected HTTP client can leave independent billing work in flight.
+// Register before invoking work, including reentrant cancellation paths.
+let accountingCount = 0;
+let accountingDrain;
+export async function trackAccounting(work) {
+  if (accountingCount++ === 0) accountingDrain = Promise.withResolvers();
+  try {
+    return await work();
+  } finally {
+    if (--accountingCount === 0) {
+      accountingDrain.resolve();
+      accountingDrain = undefined;
+    }
+  }
+}
+
 const extractSafeErrorMeta = (error) => {
   if (error instanceof Error) {
     return {
@@ -127,6 +143,21 @@ export const createProcessLifecycle = ({
       shutdownTimer.unref();
     }
 
+    const finishDrain = () => {
+      if (phase !== "draining") return;
+      if (accountingDrain) {
+        // Keep the original deadline alive even if the last socket is gone.
+        shutdownTimer?.ref?.();
+        accountingDrain.promise.then(finishDrain);
+        return;
+      }
+      safeLifecycleLog(log, "info", "shutdown_completed", {
+        reason,
+        ...(signal ? { signal } : {})
+      });
+      finalize(targetExitCode);
+    };
+
     if (typeof server?.close === "function" && !closeCalled) {
       closeCalled = true;
       try {
@@ -134,7 +165,6 @@ export const createProcessLifecycle = ({
           if (phase !== "draining") {
             return;
           }
-          clearShutdownTimer();
           if (closeErr) {
             safeLifecycleLog(log, "error", "shutdown_cleanup_failed", {
               reason,
@@ -145,11 +175,7 @@ export const createProcessLifecycle = ({
             finalize(1);
             return;
           }
-          safeLifecycleLog(log, "info", "shutdown_completed", {
-            reason,
-            ...(signal ? { signal } : {})
-          });
-          finalize(targetExitCode);
+          finishDrain();
         });
         closeIdleConnections();
       } catch (syncCloseErr) {
@@ -164,11 +190,7 @@ export const createProcessLifecycle = ({
         }
       }
     } else {
-      safeLifecycleLog(log, "info", "shutdown_completed", {
-        reason,
-        ...(signal ? { signal } : {})
-      });
-      finalize(targetExitCode);
+      finishDrain();
     }
   };
 

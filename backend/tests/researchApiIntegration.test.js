@@ -158,10 +158,10 @@ const INFY_FMP_DATA = {
 };
 
 const VALID_GROQ_ANALYSIS = {
-  overview: "NVIDIA designs leading graphics processing units and AI computing platforms for data centers and gaming.",
+  overview: "NVIDIA designs graphics processing units and AI computing platforms for data centers and gaming.",
   industry: "Semiconductor & AI Computing",
   strengths: [
-    "Market-leading AI GPU architecture and software ecosystem",
+    "Integrated AI GPU architecture and software ecosystem",
     "High profitability and strong cash generation",
     "Low financial leverage relative to assets"
   ],
@@ -183,7 +183,7 @@ const VALID_GROQ_ANALYSIS = {
     "Potential moderation in cloud capital expenditure",
     "Supply chain and geopolitical constraints"
   ],
-  investmentThesis: "NVIDIA's ecosystem leadership and strong balance sheet position it to capture sustained AI computing demand despite competitive and regulatory risks.",
+  investmentThesis: "NVIDIA's software ecosystem and strong balance sheet position it to capture sustained AI computing demand despite competitive and regulatory risks.",
   bullCase: "Accelerated enterprise AI adoption drives sustained revenue expansion and margin resilience.",
   bearCase: "Slower cloud spending or tighter export restrictions compress growth and profitability.",
   recommendation: "Invest",

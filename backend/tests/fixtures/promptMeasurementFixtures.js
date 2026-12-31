@@ -249,3 +249,9 @@ export const buildMeasurementFixtures = async () => {
   for (const item of fixtures) item.data.metadata.retrievedAt = "2026-12-05T12:00:00.000Z";
   return fixtures.map((item) => ({ ...item, metrics: calculateFinancialMetrics(item.data), company: item.data.company.name }));
 };
+
+// Reconstruct the historical instruction block without changing the evidence or JSON contract.
+export const historicalPrompt = prompt => prompt.replace(
+  /- Ground business, financial and competitive advantage claims[^\n]*\n- Never name or compare other companies[^\n]*\n- Do not assert external events as facts in any narrative; discuss risks or hypothetical future scenarios instead\. Source evidence is provided separately\.\n/,
+  "- Ground financial claims in given data; note unavailable values. Never assert valuation or fair-value comparisons. Never name peers or give industry averages.\n"
+);

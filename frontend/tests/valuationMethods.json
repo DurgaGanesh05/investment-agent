@@ -1,0 +1,235 @@
+{
+  "corp": [
+    {
+      "method": "PE_RELATIVE",
+      "status": "PARTIAL",
+      "classification": null,
+      "resultRef": "financialMetrics.current.peRatio",
+      "inputReferences": [
+        "financialData.market.price",
+        "financialData.financials.annualPeriods[0].eps"
+      ],
+      "providerObservationReferences": [],
+      "source": "INDIANAPI",
+      "periodEnd": "2026-03-31",
+      "periodDefinition": "LATEST_ANNUAL_EPS",
+      "benchmark": null,
+      "assumptions": [],
+      "missingPrerequisites": [
+        "COMPATIBLE_RELATIVE_BENCHMARK"
+      ],
+      "limitations": [
+        "NO_RELATIVE_CLASSIFICATION_WITHOUT_BENCHMARK",
+        "EPS_IS_LATEST_ANNUAL_NOT_VERIFIED_TTM_OR_FORWARD",
+        "PRICE_OBSERVATION_TIME_MAY_BE_UNKNOWN"
+      ]
+    },
+    {
+      "method": "PB_RELATIVE",
+      "status": "UNAVAILABLE",
+      "classification": null,
+      "resultRef": null,
+      "inputReferences": [],
+      "providerObservationReferences": [],
+      "source": "NONE",
+      "periodEnd": null,
+      "periodDefinition": "UNKNOWN",
+      "benchmark": null,
+      "assumptions": [],
+      "missingPrerequisites": [
+        "VERIFIED_COMMON_BOOK_VALUE_PER_SHARE",
+        "COMPATIBLE_RELATIVE_BENCHMARK"
+      ],
+      "limitations": [
+        "SUPPLEMENTARY_OBSERVATION_UNVERIFIED",
+        "NO_UNDERVALUATION_CLASSIFICATION"
+      ]
+    },
+    {
+      "method": "EV_EBITDA_RELATIVE",
+      "status": "UNAVAILABLE",
+      "classification": null,
+      "resultRef": null,
+      "inputReferences": [],
+      "providerObservationReferences": [],
+      "source": "NONE",
+      "periodEnd": null,
+      "periodDefinition": "UNKNOWN",
+      "benchmark": null,
+      "assumptions": [],
+      "missingPrerequisites": [
+        "VERIFIED_ENTERPRISE_VALUE",
+        "VERIFIED_POSITIVE_EBITDA",
+        "COMPATIBLE_RELATIVE_BENCHMARK"
+      ],
+      "limitations": [
+        "SUPPLEMENTARY_OBSERVATIONS_UNVERIFIED"
+      ]
+    },
+    {
+      "method": "HISTORICAL_COMPARISON",
+      "status": "UNAVAILABLE",
+      "classification": null,
+      "resultRef": null,
+      "inputReferences": [],
+      "providerObservationReferences": [],
+      "source": "NONE",
+      "periodEnd": null,
+      "periodDefinition": "UNKNOWN",
+      "benchmark": null,
+      "assumptions": [],
+      "missingPrerequisites": [
+        "COMPARABLE_HISTORICAL_MULTIPLE_SERIES",
+        "HISTORICAL_BENCHMARK_POLICY"
+      ],
+      "limitations": [
+        "NO_HISTORICAL_BENCHMARKS_IN_CURRENT_INPUTS"
+      ]
+    },
+    {
+      "method": "ANALYST_TARGET_COMPARISON",
+      "status": "UNAVAILABLE",
+      "classification": null,
+      "resultRef": null,
+      "inputReferences": [],
+      "providerObservationReferences": [],
+      "source": "NONE",
+      "periodEnd": null,
+      "periodDefinition": "UNKNOWN",
+      "benchmark": null,
+      "assumptions": [],
+      "missingPrerequisites": [
+        "ELIGIBLE_TARGET_PRICE_AND_CURRENCY",
+        "COMPATIBLE_CURRENT_PRICE_AND_DATES"
+      ],
+      "limitations": [
+        "ANALYST_ESTIMATES_ARE_NOT_INTRINSIC_FAIR_VALUE",
+        "SUPPLEMENTARY_OBSERVATIONS_UNVERIFIED"
+      ]
+    },
+    {
+      "method": "DISCOUNTED_CASH_FLOW",
+      "status": "UNAVAILABLE",
+      "classification": null,
+      "resultRef": null,
+      "inputReferences": [],
+      "providerObservationReferences": [],
+      "source": "NONE",
+      "periodEnd": null,
+      "periodDefinition": "UNKNOWN",
+      "benchmark": null,
+      "assumptions": [],
+      "missingPrerequisites": [
+        "ELIGIBLE_FCFF_OR_FCFE",
+        "SUPPORTED_DISCOUNT_RATE",
+        "SUPPORTED_GROWTH_AND_TERMINAL_ASSUMPTIONS",
+        "COMPATIBLE_NET_DEBT_AND_SHARES"
+      ],
+      "limitations": [
+        "REPORTED_FCF_IS_NOT_AUTOMATICALLY_FCFF_OR_FCFE"
+      ]
+    },
+    {
+      "method": "BANK_VALUATION",
+      "status": "NOT_APPLICABLE",
+      "classification": null,
+      "resultRef": null,
+      "inputReferences": [],
+      "providerObservationReferences": [],
+      "source": "NONE",
+      "periodEnd": null,
+      "periodDefinition": "UNKNOWN",
+      "benchmark": null,
+      "assumptions": [],
+      "missingPrerequisites": [
+        "BANK_ISSUER"
+      ],
+      "limitations": [
+        "NO_SUPPORTED_BANK_VALUATION_MODEL"
+      ]
+    }
+  ],
+  "bankChanges": [
+    {
+      "method": "EV_EBITDA_RELATIVE",
+      "status": "NOT_APPLICABLE",
+      "classification": null,
+      "resultRef": null,
+      "inputReferences": [],
+      "providerObservationReferences": [],
+      "source": "NONE",
+      "periodEnd": null,
+      "periodDefinition": "UNKNOWN",
+      "benchmark": null,
+      "assumptions": [],
+      "missingPrerequisites": [
+        "BANK_SPECIFIC_VALUATION_DEFINITION"
+      ],
+      "limitations": [
+        "CONVENTIONAL_EV_EBITDA_NOT_APPLICABLE_TO_BANKS"
+      ]
+    },
+    {
+      "method": "DISCOUNTED_CASH_FLOW",
+      "status": "NOT_APPLICABLE",
+      "classification": null,
+      "resultRef": null,
+      "inputReferences": [],
+      "providerObservationReferences": [],
+      "source": "NONE",
+      "periodEnd": null,
+      "periodDefinition": "UNKNOWN",
+      "benchmark": null,
+      "assumptions": [],
+      "missingPrerequisites": [
+        "BANK_SPECIFIC_CASH_FLOW_VALUATION_DEFINITION"
+      ],
+      "limitations": [
+        "CONVENTIONAL_CORPORATE_DCF_NOT_AUTOMATICALLY_APPLICABLE_TO_BANKS"
+      ]
+    },
+    {
+      "method": "BANK_VALUATION",
+      "status": "UNAVAILABLE",
+      "classification": null,
+      "resultRef": null,
+      "inputReferences": [],
+      "providerObservationReferences": [],
+      "source": "NONE",
+      "periodEnd": null,
+      "periodDefinition": "UNKNOWN",
+      "benchmark": null,
+      "assumptions": [],
+      "missingPrerequisites": [
+        "VERIFIED_BANK_VALUATION_INPUTS",
+        "COMPATIBLE_BANK_BENCHMARK"
+      ],
+      "limitations": [
+        "NO_SUPPORTED_BANK_VALUATION_MODEL"
+      ]
+    }
+  ],
+  "negativeEPS": {
+    "method": "PE_RELATIVE",
+    "status": "UNAVAILABLE",
+    "classification": null,
+    "resultRef": null,
+    "inputReferences": [],
+    "providerObservationReferences": [],
+    "source": "NONE",
+    "periodEnd": null,
+    "periodDefinition": "UNKNOWN",
+    "benchmark": null,
+    "assumptions": [],
+    "missingPrerequisites": [
+      "POSITIVE_ANNUAL_EPS",
+      "ELIGIBLE_PE_METRIC",
+      "COMPATIBLE_RELATIVE_BENCHMARK"
+    ],
+    "limitations": [
+      "NO_RELATIVE_CLASSIFICATION_WITHOUT_BENCHMARK",
+      "EPS_IS_LATEST_ANNUAL_NOT_VERIFIED_TTM_OR_FORWARD",
+      "PRICE_OBSERVATION_TIME_MAY_BE_UNKNOWN"
+    ]
+  }
+}

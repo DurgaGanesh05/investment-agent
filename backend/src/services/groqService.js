@@ -6,7 +6,7 @@ import { AppError } from "../utils/appError.js";
 import { extractFirstJsonObject } from "../utils/json.js";
 import { logger } from "../utils/logger.js";
 import { getDefaultGroqTpmLimiter, resetDefaultGroqTpmLimiter } from "./groqTpmLimiter.js";
-import { waitForSignal, delayWithSignal } from "../utils/requestDeadline.js";
+import { waitForSignal, delayWithSignal, workflowTimeLeft } from "../utils/requestDeadline.js";
 
 export const DEFAULT_TIMEOUT_MS = 12000;
 export const MAX_RETRIES = 2; // total attempts = 3
@@ -397,7 +397,7 @@ export const formatGroqError = (error) => {
   return new AppError(`AI research service error: ${rawMessage}`, 502, "UPSTREAM_ERROR");
 };
 
-const generateJsonWithGroqInternal = async (prompt, options = {}, trace) => {
+const generateJsonWithGroqInternal = async (prompt, options, trace, admission) => {
   const client = getGroqClient();
   const model = options.model ?? env.groqModel;
 
@@ -453,30 +453,23 @@ const generateJsonWithGroqInternal = async (prompt, options = {}, trace) => {
   const context = workflowStorage.getStore();
   const deadline = options.deadline ?? context?.deadline ?? null;
   const requestDeadline = context?.requestDeadline ?? null;
-  requestDeadline?.assertActive();
-
-  if (deadline) {
-    const remainingMs = deadline - Date.now();
-    if (remainingMs <= 500) {
-      throw new AppError("AI research request timed out. Please try again.", 504, "REQUEST_TIMEOUT");
-    }
-  }
-
   try {
     const response = await executeWithRetry(
       async () => {
-        requestDeadline?.assertActive();
-        const remainingForAttempt = deadline ? deadline - Date.now() : DEFAULT_TIMEOUT_MS;
-        // Bounded by both the configured attempt timeout and the remaining
-        // workflow budget; a call never starts with more timeout than remains.
-        const attemptTimeout = Math.min(DEFAULT_TIMEOUT_MS, Math.max(500, remainingForAttempt));
-
-        // Application-controlled hard timeout covering the COMPLETE call,
-        // including response body consumption. The SDK's own `timeout` only
-        // guards its fetch up to the response headers, so it cannot bound a
-        // slow body stream; the abort signal can, because the SDK wires it to
-        // the underlying fetch and body reads reject once aborted.
-        const reservation = limiter.reserveTokens({ tokens: budgetEstimate.totalEstimatedTokens });
+        workflowTimeLeft(deadline, requestDeadline, 500);
+        let reservation;
+        try {
+          reservation = limiter.reserveTokens({ tokens: budgetEstimate.totalEstimatedTokens });
+        } catch (error) {
+          // Only the atomic admission site can attest to a refusal. The same
+          // public code can also escape after an earlier dispatched attempt.
+          if (trace.attemptCount === 0 && error instanceof AppError && error.code === "GROQ_TPM_CAPACITY_EXCEEDED") {
+            admission.refusal = error;
+            admission.messages = messages;
+            admission.budget = budgetEstimate;
+          }
+          throw error;
+        }
         try {
           const state = typeof limiter.getState === "function" ? limiter.getState() : null;
           logger.info("groq_tpm_reserved", {
@@ -495,13 +488,15 @@ const generateJsonWithGroqInternal = async (prompt, options = {}, trace) => {
           // Logging failures must never alter Groq request behavior.
         }
         const attemptAbort = new AbortController();
-        const abortTimer = setTimeout(() => attemptAbort.abort(), attemptTimeout);
+        let abortTimer;
         const onRequestAbort = () => attemptAbort.abort(requestDeadline.signal.reason);
         requestDeadline?.signal.addEventListener("abort", onRequestAbort, { once: true });
         let dispatched = false;
 
         try {
-          requestDeadline?.assertActive();
+          const attemptTimeout = Math.min(DEFAULT_TIMEOUT_MS, workflowTimeLeft(deadline, requestDeadline, 500));
+          // Cover the complete SDK call, including body consumption after headers.
+          abortTimer = setTimeout(() => attemptAbort.abort(), attemptTimeout);
           dispatched = true;
           const sdkStarted = diagnosticNow();
           trace.attemptCount++;
@@ -521,6 +516,7 @@ const generateJsonWithGroqInternal = async (prompt, options = {}, trace) => {
             return response;
           });
           attemptResponse = await waitForSignal(sdkWork, attemptAbort.signal);
+          workflowTimeLeft(deadline, requestDeadline);
           diagnostic("provider_attempt", { provider: "groq", operation: "other_endpoint", attempt: trace.attemptCount, outcome: "success", durationMs: diagnosticElapsed(sdkStarted) });
           } catch (error) {
             diagnostic("provider_attempt", { provider: "groq", operation: "other_endpoint", attempt: trace.attemptCount, outcome: "failure", durationMs: diagnosticElapsed(sdkStarted), statusCode: error?.status ?? error?.statusCode });
@@ -640,12 +636,19 @@ export const generateJsonWithGroq = async (prompt, options = {}) => {
   const started = diagnosticNow();
   const model = options.model ?? env.groqModel;
   const trace = { attemptCount: 0, model: model === "openai/gpt-oss-120b" ? model : "other" };
+  const admission = {};
   try {
-    const result = await generateJsonWithGroqInternal(prompt, options, trace);
+    const result = await generateJsonWithGroqInternal(prompt, options, trace, admission);
+    const context = workflowStorage.getStore();
+    workflowTimeLeft(options.deadline ?? context?.deadline, context?.requestDeadline);
     diagnostic("groq_generation", { ...trace, outcome: "success", durationMs: diagnosticElapsed(started) });
     return result;
   } catch (error) {
     diagnostic("groq_generation", { ...trace, estimatedInputTokens: trace.estimatedInputTokens ?? error?.estimatedInputTokens, outcome: "failure", durationMs: diagnosticElapsed(started), reason: diagnosticReason(error), retryAfterSeconds: error?.retryAfterSeconds });
+    // Outside the retry loop. The graph supplies this only for its sole correction.
+    if (admission.refusal === error && trace.attemptCount === 0 && options.onCorrectionRefusal) {
+      return options.onCorrectionRefusal(admission, workflowStorage.getStore());
+    }
     throw error;
   }
 };

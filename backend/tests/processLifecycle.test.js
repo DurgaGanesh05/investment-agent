@@ -5,7 +5,8 @@ import { EventEmitter } from "node:events";
 import { createLogger } from "../src/utils/logger.js";
 import {
   DEFAULT_SHUTDOWN_TIMEOUT_MS,
-  attachProcessLifecycle
+  attachProcessLifecycle,
+  trackAccounting
 } from "../src/utils/processLifecycle.js";
 
 const createHarness = ({
@@ -112,6 +113,26 @@ const createHarness = ({
     fireNextTimer
   };
 };
+
+test("shutdown waits for every accounting owner, including failures, within one timer", async () => {
+  const h = createHarness();
+  const a = Promise.withResolvers();
+  const b = Promise.withResolvers();
+  const first = trackAccounting(() => a.promise);
+  h.proc.emit("SIGTERM");
+  const second = trackAccounting(() => b.promise);
+  h.completeDrain();
+  a.resolve();
+  await first;
+  assert.deepEqual(h.exitCodes, []);
+  assert.equal(h.timers[0].cleared, false);
+  b.reject(new Error("offline settlement failure"));
+  await assert.rejects(second, /offline settlement failure/);
+  assert.deepEqual(h.exitCodes, [0]);
+  assert.equal(h.timers.length, 1);
+  assert.equal(h.timers[0].cleared, true);
+  h.lifecycle.detach();
+});
 
 test("1 & 3 & 4 & 5 & 6. SIGTERM initiates graceful drain, closes idle connections, and exits 0 on completion", () => {
   const h = createHarness();

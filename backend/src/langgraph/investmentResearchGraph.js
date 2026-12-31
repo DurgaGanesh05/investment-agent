@@ -1,6 +1,8 @@
-import { diagnostic, diagnosticNow, diagnosticElapsed, diagnosticReason, diagnosticValidationFailure } from "../utils/diagnostics.js";
+import { diagnostic, diagnosticNow, diagnosticElapsed, diagnosticReason, diagnosticValidationFailure, financialCorrectionCategory } from "../utils/diagnostics.js";
 import { Annotation, END, START, StateGraph } from "@langchain/langgraph";
 import { generateJsonWithGroq, workflowStorage } from "../services/groqService.js";
+import { workflowTimeLeft } from "../utils/requestDeadline.js";
+import { correctWithCloudflare } from "../services/cloudflareCorrection.js";
 import { buildAnalysisPrompt } from "../prompts/researchPrompts.js";
 import { AppError } from "../utils/appError.js";
 import { logger } from "../utils/logger.js";
@@ -115,16 +117,28 @@ Return ONLY valid JSON matching the required schema.
 Do not include markdown or extra text.
 `.trim();
 
-const INTEGRITY_CORRECTION_PROMPT = `
-CORRECTION REQUIRED:
-Your previous response contained financial numbers in narrative text.
-Remove all financial numbers from every narrative field.
-Do not insert verified numbers and do not cite financial values.
-Do not invent, estimate, forecast, or introduce unsupported numbers.
-Describe the financial implication qualitatively instead
-(for example: "strong profitability", "improving liquidity").
-Return the same JSON structure with all requested fields.
-`.trim();
+const financialCorrectionGuidance = (error) => {
+  switch (financialCorrectionCategory(error)) {
+    case "FINANCIAL_NUMBER":
+      return "Remove all financial numbers from narratives, even verified figures.";
+    case "UNSUPPORTED_FINANCIAL_AVAILABILITY":
+    case "UNSUPPORTED_STATEMENT_BASIS":
+    case "UNSUPPORTED_BANKING_DEFINITION":
+    case "ISSUER_IDENTITY_MISMATCH":
+    case "VERIFIED_FACT_MISMATCH":
+      return "Use only verified facts within their periods and reporting basis. Remove unsupported claims.";
+    case "UNSUPPORTED_PEER_CLAIM":
+      return "Remove peer comparisons, rankings and benchmark claims. Keep competition risks qualitative.";
+    case "UNSUPPORTED_VALUATION_CLASSIFICATION":
+      return "Remove valuation classifications, fair-value judgments and price comparisons.";
+    case "UNSUPPORTED_FINANCIAL_GUARANTEE":
+      return "Remove guarantees of returns, profitability or safety. Keep risks conditional.";
+    case "UNSUPPORTED_INVESTMENT_ACTION":
+      return "Remove investment advice and trading instructions from all narratives.";
+    default:
+      return "Review every narrative for financial integrity. Keep only grounded qualitative claims.";
+  }
+};
 
 const EVENT_STATUS_CORRECTION_PROMPT = `
 CORRECTION REQUIRED:
@@ -147,10 +161,7 @@ const isValidationError = (error) => {
 
 const assertWithinDeadline = () => {
   const context = workflowStorage.getStore();
-  context?.requestDeadline?.assertActive();
-  if (context?.deadline && Date.now() >= context.deadline) {
-    throw new AppError("AI research request timed out. Please try again.", 504, "REQUEST_TIMEOUT");
-  }
+  workflowTimeLeft(context?.deadline, context?.requestDeadline);
 };
 
 // TEMPORARY D4 DIAGNOSTIC (node-level observability for the live Groq 429
@@ -190,7 +201,13 @@ export const executeNodeWithValidationRetry = async ({
 
   assertWithinDeadline();
 
-  const verifiedFacts = buildVerifiedFacts(state.financialData, state.financialMetrics);
+  const validationOptions = {
+    resolution: state.resolution,
+    verifiedFacts: buildVerifiedFacts(state.financialData, state.financialMetrics),
+    externalResearch: state.externalResearch,
+    financialData: state.financialData,
+    financialMetrics: state.financialMetrics
+  };
   const initialPrompt = promptBuilder(state);
   // One shared options object guarantees the validation retry runs under the
   // exact same Groq options (completion budget and reasoning effort) as the
@@ -204,11 +221,9 @@ export const executeNodeWithValidationRetry = async ({
   try {
     const result = await generateJsonWithGroq(initialPrompt, groqOptions);
     validationStarted = diagnosticNow();
-    const initial = prepareInitialNodeOutput(schema, result, nodeName, {
-      verifiedFacts,
-      externalResearch: state.externalResearch
-    }, assertWithinDeadline);
+    const initial = prepareInitialNodeOutput(schema, result, nodeName, validationOptions, assertWithinDeadline);
     if (initial.error) throw initial.error;
+    assertWithinDeadline();
     diagnostic("research_validation", { stage: "output", outcome: "success", durationMs: diagnosticElapsed(validationStarted) });
     safeWorkflowLog("info", "workflow_node_completed", {
       node: diagnosticLabel,
@@ -229,7 +244,7 @@ export const executeNodeWithValidationRetry = async ({
 
     const correctionInstruction =
       error.code === "UNSUPPORTED_FINANCIAL_CLAIM"
-        ? INTEGRITY_CORRECTION_PROMPT
+        ? `CORRECTION REQUIRED:\n${financialCorrectionGuidance(error)}\nReturn complete JSON as specified.`
         : error.code === "UNSUPPORTED_EVENT_STATUS_CLAIM"
           ? EVENT_STATUS_CORRECTION_PROMPT
           : SCHEMA_CORRECTION_PROMPT;
@@ -238,23 +253,25 @@ export const executeNodeWithValidationRetry = async ({
 
     const retryPrompt = `${initialPrompt}\n\n${correctionInstruction}`;
     let retryResult;
-    try { retryResult = await generateJsonWithGroq(retryPrompt, groqOptions); }
-    catch (retryError) {
+    try {
+      retryResult = await generateJsonWithGroq(retryPrompt, {
+        ...groqOptions,
+        onCorrectionRefusal: schema === CombinedAnalysisSchema ? correctWithCloudflare : undefined
+      });
+    } catch (retryError) {
       if (retryError?.code === "GROQ_TPM_CAPACITY_EXCEEDED") retryError.capacityPhase = "validation_correction";
       throw retryError;
     }
     let validated;
     try {
-      validated = validateNodeOutput(schema, retryResult, nodeName, {
-        verifiedFacts,
-        externalResearch: state.externalResearch
-      });
+      validated = validateNodeOutput(schema, retryResult, nodeName, validationOptions);
     } catch (correctionError) {
       if (correctionError?.code === "UNSUPPORTED_FINANCIAL_CLAIM") {
         diagnosticValidationFailure("correction", correctionError);
       }
       throw correctionError;
     }
+    assertWithinDeadline();
     safeWorkflowLog("info", "workflow_node_completed", {
       node: diagnosticLabel,
       elapsedMs: Math.max(0, Date.now() - diagnosticStartedAt),
@@ -287,7 +304,7 @@ const workflowBoundaryError = (message, statusCode = 400, code = "WORKFLOW_INPUT
 const isPlainObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
 const valuesMatch = (expected, actual) => {
-  if (expected === actual) return true;
+  if (expected === actual) return typeof actual !== "number" || Number.isFinite(actual);
   if (typeof expected !== typeof actual || expected === null || actual === null) return false;
   if (Array.isArray(expected)) {
     return Array.isArray(actual) && expected.length === actual.length && expected.every((value, index) => valuesMatch(value, actual[index]));
@@ -396,7 +413,11 @@ export const validateWorkflowInputs = ({
     !isPlainObject(financialMetrics.current) ||
     !Array.isArray(financialMetrics.annual) ||
     !valuesMatch(derivedMetrics.current, financialMetrics.current) ||
-    !valuesMatch(derivedMetrics.annual, financialMetrics.annual)
+    !valuesMatch(derivedMetrics.annual, financialMetrics.annual) ||
+    (Object.hasOwn(financialMetrics, "metricMetadata") &&
+      !valuesMatch(derivedMetrics.metricMetadata, financialMetrics.metricMetadata)) ||
+    Object.keys(derivedMetrics.current).some(key =>
+      Object.hasOwn(financialMetrics, key) && financialMetrics[key] !== derivedMetrics.current[key])
   ) {
     throw workflowBoundaryError(
       "Supplied financial metrics are invalid or are not derived from the supplied financial data.",
@@ -477,11 +498,16 @@ export const runInvestmentResearchWorkflow = async ({
     try {
       const result = await workflow.invoke(initialState);
 
+      assertWithinDeadline();
       validatingFinalOutput = true;
       const finalResult = validateNodeOutput(FinalResearchOutputSchema, result, "workflow pipeline", {
+        resolution: validatedInputs.resolution,
         verifiedFacts: buildVerifiedFacts(validatedInputs.financialData, validatedInputs.financialMetrics),
+        financialData: validatedInputs.financialData,
+        financialMetrics: validatedInputs.financialMetrics,
         externalResearch: externalResearch ?? null
       });
+      assertWithinDeadline();
       diagnostic("research_validation", { stage: "final", outcome: "success" });
 
       safeWorkflowLog("info", "workflow_completed", {

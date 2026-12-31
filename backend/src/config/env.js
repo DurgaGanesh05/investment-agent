@@ -116,3 +116,17 @@ validateProductionConfiguration({
 });
 
 export const env = configuration;
+
+// Optional. Missing or invalid settings leave ordinary Groq behavior intact.
+export function cloudflareCorrectionConfig(source = process.env) {
+  if (source.CLOUDFLARE_CORRECTION_MODE !== "exclusive-single-instance") return null;
+  const account = source.CLOUDFLARE_ACCOUNT_ID;
+  const token = source.CLOUDFLARE_API_TOKEN;
+  const database = source.CLOUDFLARE_D1_DATABASE_ID;
+  const databaseToken = source.CLOUDFLARE_D1_API_TOKEN;
+  const validToken = value => /^[A-Za-z0-9_-]{20,512}$/.test(value ?? "");
+  if (!/^[a-f0-9]{32}$/i.test(account ?? "") ||
+      !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(database ?? "") ||
+      !validToken(token) || !validToken(databaseToken) || token === databaseToken) return null;
+  return { account, token, database, databaseToken };
+}

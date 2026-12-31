@@ -480,7 +480,7 @@ test("capacity expiring during actual acquisition is available at dispatch", asy
   });
 });
 
-test("corporate and bank research keeps validated metrics and exposes V1-E frontend contract gap", async () => {
+test("corporate and bank research preserves validated metrics and passes frontend validation with explicit null ratings", async () => {
   await withMockedEnvironment({}, async () => {
     for (const [company, issuerType] of [["Reliance Industries", "CORPORATE"], ["HDFCBANK.NS", "BANK"]]) {
       const res = await dispatchExpress("POST", "/research", { company });
@@ -501,7 +501,7 @@ test("corporate and bank research keeps validated metrics and exposes V1-E front
       assert.equal(res.body.ratingAssessment.issuerType, issuerType);
       assert.equal(res.body.ratingAssessment.status, "INSUFFICIENT_EVIDENCE");
       assert.equal(res.body.ratingAssessment.coverage.financial.status, "PARTIAL");
-      assert.deepEqual(validateResearchResult(res.body), { valid: false, rule: "RECOMMENDATION" });
+      assert.deepEqual(validateResearchResult(res.body), { valid: true, rule: null });
       if (issuerType === "BANK") {
         assert.equal(res.body.financialMetrics.current.netProfitMargin, null);
         const invalidBank = { ...structuredClone(res.body), recommendation: "Hold", confidence: 70 };
