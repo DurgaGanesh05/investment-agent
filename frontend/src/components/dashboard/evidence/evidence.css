@@ -46,6 +46,7 @@
 .research-sources h4 { font-size: 1.1rem; }
 .source-meta { display: flex; gap: .35rem 1.2rem; flex-wrap: wrap; }
 .research-sources a, .research-sources small { display: inline-block; margin-top: .85rem; padding-block: .35rem; }
+.research-sources a { display: inline-flex; align-items: center; gap: .25em; min-height: 2.75rem; }
 @media (prefers-reduced-motion: no-preference) {
   .evidence-panel summary { transition: color .2s; }
 }

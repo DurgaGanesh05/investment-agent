@@ -118,7 +118,7 @@ body {
 .hero-copy h1 em { color: var(--color-accent); }
 .hero-intro { color: var(--color-muted); max-width: 40ch; line-height: 1.7; margin-bottom: 1.8rem; }
 .examples { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem 1rem; margin-top: .45rem; font-size: .8rem; color: var(--color-muted); }
-.examples button { cursor: pointer; min-height: 2.4rem; text-decoration: underline; text-underline-offset: .28em; text-decoration-color: var(--color-line); }
+.examples button { cursor: pointer; min-height: 2.75rem; text-decoration: underline; text-underline-offset: .28em; text-decoration-color: var(--color-line); }
 .examples button:hover { color: var(--color-ink); }
 .core-plate img { display: block; width: 100%; height: auto; mask-image: radial-gradient(ellipse closest-side, black 79%, transparent 150%); }
 .core-plate figcaption { display: flex; align-items: center; gap: .8rem; justify-content: end; color: var(--color-muted); font-size: .63rem; }

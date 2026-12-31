@@ -53,7 +53,7 @@ const Home = () => {
             id="research-company"
             value={companyName}
             onChange={(event) => setCompanyName(event.target.value)}
-            placeholder="e.g. Reliance Industries or HDFC Bank"
+            placeholder="Company name or ticker"
           />
           <PrimaryButton type="submit" disabled={!companyName.trim()}>
             Analyze <span aria-hidden="true">→</span>

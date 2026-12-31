@@ -5,7 +5,7 @@ import { useLandingMotion } from "../../motion/useScopedMotion";
 const capabilities = [
   ["Financial fundamentals", "Explore business quality, competitive advantages and financial health with sector-specific context."],
   ["AI-assisted research", "Read a company thesis alongside its risks, catalysts and contrasting bull and bear cases."],
-  ["Valuation evidence", "A dedicated view for available valuation inputs and their limitations.", "View planned"],
+  ["Valuation evidence", "A dedicated view for available valuation inputs and their limitations."],
   ["Peer comparison", "A side-by-side workspace for comparing companies in the same sector.", "View planned"],
   ["Evidence integrity", "See when financial data is partial or evidence is insufficient for a rating."]
 ];
