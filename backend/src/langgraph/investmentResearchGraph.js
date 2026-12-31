@@ -134,7 +134,7 @@ const financialCorrectionGuidance = (error) => {
     case "UNSUPPORTED_FINANCIAL_GUARANTEE":
       return "Remove guarantees of returns, profitability or safety. Keep risks conditional.";
     case "UNSUPPORTED_INVESTMENT_ACTION":
-      return "Remove investment advice and trading instructions from all narratives.";
+      return "Remove investment advice, trading instructions and implied ratings such as a neutral stance from all narratives. Describe qualitative tradeoffs and evidence limits without assigning a stance.";
     default:
       return "Review every narrative for financial integrity. Keep only grounded qualitative claims.";
   }

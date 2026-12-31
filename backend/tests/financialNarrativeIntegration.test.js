@@ -394,6 +394,62 @@ test("direct investment actions cannot be substituted for deterministic rating e
     "Execution risks remain material.");
 });
 
+test("implied rating stances are rejected across every narrative field", () => {
+  const claims = [
+    "The thesis balances durable competitive strengths against macro and regulatory uncertainties; limited quantitative detail restricts precise valuation, leading to a neutral stance.",
+    "We maintain a neutral rating.", "A hold stance is warranted.",
+    "Our investment stance is neutral.", "We remain neutral on the stock.",
+    "The recommendation remains neutral.", "We adopt a buy stance.",
+    "The investment stance is sell.", "A NEUTRAL investment stance is appropriate.",
+    "A neutral-stance is appropriate.", "A ｎｅｕｔｒａｌ stance is warranted.",
+    "Evidence is insufficient, but a neutral stance is warranted."
+  ];
+  for (const claim of claims) {
+    for (const { path } of selectModelNarratives(valid()).fields) {
+      const payload = valid();
+      const keys = path.replace(/\[(\d+)\]/g, ".$1").split(".");
+      let parent = payload;
+      for (const key of keys.slice(0, -1)) parent = parent[key];
+      parent[keys.at(-1)] = claim;
+      assert.deepEqual(validateFinancialNarratives(payload), {
+        valid: false, category: "UNSUPPORTED_INVESTMENT_ACTION", path
+      }, `${path}: ${claim}`);
+      assert.throws(() => validateNodeOutput(CombinedAnalysisSchema, payload, "analysis"),
+        { code: "UNSUPPORTED_FINANCIAL_CLAIM" });
+      assert.throws(() => validateNodeOutput(FinalResearchOutputSchema,
+        { ...payload, company: "Example" }, "final"), { code: "UNSUPPORTED_FINANCIAL_CLAIM" });
+    }
+  }
+});
+
+test("rating evidence limits and qualitative scenarios remain valid", () => {
+  for (const reasoning of [
+    "The evidence is insufficient to establish a recommendation.",
+    "No recommendation can be established.",
+    "The report remains unrated because valuation evidence is incomplete.",
+    "The thesis balances competitive strengths against macroeconomic risks.",
+    "The bank may hold additional liquidity.",
+    "A neutral monetary-policy stance could affect funding conditions.",
+    "In a bullish scenario demand strengthens; in a bearish scenario demand weakens."
+  ]) {
+    const payload = { ...valid(), reasoning };
+    assert.equal(validateNodeOutput(CombinedAnalysisSchema, payload, "analysis").reasoning, reasoning);
+  }
+});
+
+test("implied rating uses the existing bounded correction and fails closed when repeated", async () => {
+  const invalid = { ...valid(), reasoning: "Limited evidence leads to a neutral stance." };
+  const corrected = { ...valid(), reasoning: "Evidence is insufficient to establish a recommendation." };
+  await withGroq([invalid, corrected], async calls => {
+    assert.equal((await execute()).reasoning, corrected.reasoning);
+    assert.equal(calls(), 2);
+  });
+  await withGroq([invalid, invalid], async calls => {
+    await assert.rejects(execute(), { code: "UNSUPPORTED_FINANCIAL_CLAIM" });
+    assert.equal(calls(), 2);
+  });
+});
+
 test("banking risk policy at the narrative and combined boundaries, including the 24 diagnostic cases", async () => {
   const bank = (await buildMeasurementFixtures()).find(f => f.id === "bank_partial_three_evidence");
   const options = { verifiedFacts: buildVerifiedFacts(bank.data, bank.metrics), externalResearch: bank.evidence };

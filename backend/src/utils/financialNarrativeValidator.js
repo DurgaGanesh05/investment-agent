@@ -102,6 +102,12 @@ const hasPeerClaim = (clause) => {
   return COMPARISON_SIGNALS.some(rule => rule.test(comparison));
 };
 const INVESTMENT_ACTION_CLAIMS = [
+  // Model narratives cannot supply an implicit rating either. Neutral is a
+  // stance, not a synonym for insufficient evidence. Keep ordinary uses of
+  // "hold" and qualitative bull/bear scenarios outside these rating contexts.
+  /\b(?:neutral|buy|sell|hold)[\s-]+(?:(?:investment|equity|stock)[\s-]+)?(?:stance|rating|recommendation|position)\b/iu,
+  /\b(?:(?:investment|equity|stock)\s+)?(?:stance|rating|recommendation)\s+(?:is|remains?|would\s+be)\s+(?:a\s+)?(?:neutral|buy|sell|hold)\b/iu,
+  /\b(?:remain|stay|are|is)\s+neutral\s+(?:on|towards?)\s+(?:(?:the|this)\s+)?(?:stock|shares?|equity|company)\b/iu,
   /\b(?:recommend(?:s|ed)?|should|advise(?:s|d)?\s+investors?\s+to)\s+(?:to\s+)?(?:buy(?:ing)?|sell(?:ing)?|hold(?:ing)?|invest(?:ing)?|avoid(?:ing)?)\s+(?:(?:the|its|this)\s+)?(?:stock|shares?|equity|company|in\s+the\s+company)\b/iu,
   /\b(?:strong\s+)?(?:buy|sell|hold|invest|avoid)\s+(?:rating|recommendation)\b|\b(?:the\s+)?(?:stock|shares?)\s+(?:is|are)\s+a\s+(?:strong\s+)?(?:buy|sell|hold)\b/iu
 ];
