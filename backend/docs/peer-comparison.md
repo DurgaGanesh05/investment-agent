@@ -1,5 +1,7 @@
 # Manual peer comparison
 
+The backend registers this route only for `NODE_ENV=development` (the default when unset) or `NODE_ENV=test`. In production, ordinary requests receive the standard 404. When enabled, the shared financial rate limiter and four-unit global admission run before controller validation, so even a schema-invalid JSON body can consume four units.
+
 After research, a client can separately POST to `/peer-comparison` with a JSON body such as `{"company":"HDFCBANK.NS","peers":["ICICIBANK.NS"]}`. The comparison has a rate limiter shared with the financial-data route and its own request deadline (50 seconds) and disconnect handling. The completed research response is independently usable. Company names and listing tickers use the existing resolver. Search results provide identity candidates only. Competitor relationships are unknown.
 
 Each of one to three selections has an input, acquisition status, verified identity and observations on success, or an exclusion reason. Ambiguous selections include the existing sanitized candidates. Resubmit with a selected listing ticker. Exact duplicates, resolved aliases, alternate listings identified by issuer name or ISIN, and the primary issuer are excluded. A primary identity failure uses the existing HTTP error contract. The service checks provider configuration continuity and reuses verified stock payloads, live financial snapshots and existing acquisition coalescing. Uncached aliases can require verification before duplicate detection.

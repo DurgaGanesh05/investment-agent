@@ -1,5 +1,6 @@
 import { diagnostic } from "../utils/diagnostics.js";
 import { Router } from "express";
+import { env } from "../config/env.js";
 import { globalUsage } from "../middleware/globalUsageLimiter.js";
 import { AppError } from "../utils/appError.js";
 import { assertCompleteFinancialData, getFinancialData, rememberVerifiedIdentity, verifiedIdentityKey } from "../services/financialDataService.js";
@@ -60,7 +61,9 @@ export const createFinancialHandler = (timeoutMs = RESEARCH_REQUEST_TIMEOUT_MS, 
   }
 };
 
-financialRouter.post("/peer-comparison", financialRateLimiter, globalUsage.comparison, createPeerComparisonHandler());
+if (env.nodeEnv === "development" || env.nodeEnv === "test") {
+  financialRouter.post("/peer-comparison", financialRateLimiter, globalUsage.comparison, createPeerComparisonHandler());
+}
 financialRouter.get("/financial-data/:ticker", financialRateLimiter, globalUsage.retrieval, createFinancialHandler());
 
 export default financialRouter;

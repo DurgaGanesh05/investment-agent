@@ -2,7 +2,7 @@
 
 Ordinary Vite builds omit the peer navigation and workspace. The verification build requires the exact Vite mode and loopback API origin below. Its page must also run on localhost or 127.0.0.1. There is no user preference or query parameter to activate it.
 
-This is a frontend visibility restriction. The existing backend POST /peer-comparison remains independently accessible wherever deployed. An admitted comparison consumes four shared financial units even after cancellation. Provider work may continue.
+The backend independently restricts POST /peer-comparison to development and test. Production omits the route. An admitted comparison consumes four shared financial units even after cancellation. Provider work may continue.
 
 From the frontend directory, with the existing dependencies and an external Playwright installation available, run the following commands. Use an unused temporary output directory. Do not serve or deploy the verification bundle.
 

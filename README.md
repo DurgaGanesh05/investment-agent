@@ -228,6 +228,8 @@ This endpoint requires core financial completeness. It can return a verified `PA
 
 ### POST /peer-comparison
 
+Available only in development and test. Set `NODE_ENV=production` on deployed backends. Production omits this route and returns the standard 404 for well-formed requests before financial admission or provider access.
+
 Submit `company` and one to three explicitly selected `peers`. The response includes the verified primary identity, per-peer outcomes, observations, comparability reasons and eligible sample medians. Compare peers independently of the primary research request. See the [peer comparison contract](backend/docs/peer-comparison.md).
 
 ---

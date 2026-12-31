@@ -209,6 +209,12 @@ test("7. Express routes enforce independent /research (10) and /financial-data (
     assert.equal(blockedFinancial.body.code, "API_RATE_LIMIT_EXCEEDED");
     assert.ok(Number(blockedFinancial.headers["retry-after"]) >= 1);
 
+    const blockedPeer = await dispatchExpress("POST", "/peer-comparison", {
+      company: "RELIANCE.NS", peers: ["INFY.NS"]
+    });
+    assert.equal(blockedPeer.status, 429);
+    assert.equal(blockedPeer.body.code, "API_RATE_LIMIT_EXCEEDED");
+
     // GET /health remains exempt even when both /research and /financial-data are exhausted
     for (let i = 0; i < 5; i++) {
       const healthRes = await dispatchExpress("GET", "/health");
