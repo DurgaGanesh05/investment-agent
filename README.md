@@ -1,4 +1,4 @@
-# AI Investment Research Agent
+# Insight Investor — AI Investment Research Agent
 
 An AI-powered web application that researches a company and produces a qualitative research report using a LangGraph workflow powered by Groq (`openai/gpt-oss-120b`). A verified financial data layer fetches and validates IndianAPI fundamentals for supported Indian equities before research analysis.
 
@@ -14,6 +14,18 @@ The backend uses a single LangGraph analysis node, with at most one validation-c
 
 ---
 
+## Release scope
+
+The current V1 is a controlled public beta for supported Indian equities. The dashboard, charts and browser PDF delivery are implemented. This does not mean every original roadmap feature is complete.
+
+- **Ratings:** the current policy returns `INSUFFICIENT_EVIDENCE` with a null rating. Legacy `recommendation` and `confidence` are null; the interface displays Unrated.
+- **Valuation:** available inputs and limitations are presented. No full DCF, fair-value classification or compatible benchmark valuation is delivered.
+- **Peer comparison:** development/test API only; unavailable in production and shown as planned in the UI.
+- **Cloudflare correction:** implemented but disabled pending separate provisioning and verification.
+- **Yahoo Finance:** supplementary offline prototype; disabled in production. IndianAPI remains the sole V1 financial provider.
+- **Persistence:** no delivered account-based report history. Financial caches are in memory; optional D1 accounting is not report storage.
+
+
 # Live Demo
 Repository
 
@@ -25,11 +37,11 @@ https://investment-agent-frontend.onrender.com
 
 Backend
 
-https://investment-agent-3uzp.onrender.com
+https://investment-agent-backend-k2jy.onrender.com
 
 Health Endpoint
 
-https://investment-agent-3uzp.onrender.com/health
+https://investment-agent-backend-k2jy.onrender.com/health
 
 ---
 
@@ -37,12 +49,18 @@ https://investment-agent-3uzp.onrender.com/health
 
 - AI-powered company research (one LangGraph analysis node with bounded validation correction)
 - Rating eligibility and separate financial, external evidence and valuation coverage indicators
-- Manual financial peer comparison and source-attributed governance evidence
+- Source-attributed governance evidence with explicit verification limitations
+- Manual financial peer comparison API available only in development/test
 - Overview, industry, thesis, bull/bear cases, catalysts, and concerns
 - Qualitative fundamental assessment (business quality, competitive advantage, financial health)
 - Verified financial data endpoint backed by IndianAPI (sole V1 financial-data provider for supported Indian equities)
 - IndianAPI company-name discovery, verified direct NSE ticker lookup, and discovery-based BSE lookup; known unsupported international issuers can return `422 UNSUPPORTED_MARKET`, while unverified searches can return `404 COMPANY_NOT_FOUND`
-- Responsive React frontend
+- Responsive research dashboard with mobile navigation and independently scrolling financial tables
+- Annual financial explorer and eligibility-aware SVG charts with table fallbacks
+- Valuation evidence workspace showing available observations and missing prerequisites
+- Browser Print / Save as PDF report delivery
+- Cancellable research requests, elapsed waiting time and actionable errors
+- Responsive dark React interface with GSAP/Locomotive motion
 - REST API backend using Express
 
 ---
@@ -54,12 +72,15 @@ https://investment-agent-3uzp.onrender.com/health
 - React
 - Vite
 - Axios
-- Tailwind CSS
+- Tailwind CSS and custom CSS
+- GSAP, @gsap/react and Locomotive Scroll
+- Native SVG financial charts
 
 ## Backend
 
 - Node.js
 - Express.js
+- Zod schemas, dotenv and CORS middleware
 - LangGraph
 - Groq API (`openai/gpt-oss-120b`)
 - IndianAPI (sole V1 financial data provider)
@@ -115,10 +136,16 @@ cd investment-agent
 ```bash
 cd backend
 
-npm install
+npm ci
 ```
 
-Create a `.env` file inside the backend folder.
+Copy the example and supply your own credentials locally. Never commit `.env` files.
+
+```bash
+cp .env.example .env
+```
+
+Configure `.env` inside the backend folder.
 
 Example:
 
@@ -129,7 +156,8 @@ GROQ_API_KEY=your_groq_api_key_here
 GROQ_MODEL=openai/gpt-oss-120b
 CORS_ORIGIN=http://localhost:5173
 INDIANAPI_API_KEY=your_indianapi_api_key_here
-TAVILY_API_KEY=your_tavily_api_key_here
+TAVILY_API_KEY=
+CLOUDFLARE_CORRECTION_MODE=disabled
 TRUST_PROXY=false
 FINANCIAL_CACHE_TTL_MS=3600000
 ```
@@ -173,6 +201,14 @@ http://localhost:5173
 | TAVILY_API_KEY | Optional Tavily API key for external web research |
 | TRUST_PROXY | Express proxy-trust setting (`false`, `0`, or hop count `1`–`5`, default `false`) |
 | FINANCIAL_CACHE_TTL_MS | In-memory financial cache TTL in milliseconds (default `3600000`) |
+| GLOBAL_RESEARCH_PER_MINUTE | Process-wide research admission; example configuration: `1` |
+| GLOBAL_RESEARCH_PER_DAY | Rolling daily research admission; example configuration: `20` |
+| GLOBAL_FINANCIAL_UNITS_PER_DAY | Shared financial admission; example configuration: `100` |
+| CLOUDFLARE_CORRECTION_MODE | Keep `disabled`; activation prerequisites are documented below |
+| VITE_API_URL | Frontend build-time backend URL; never put provider secrets in frontend variables |
+| NODE_VERSION | Render runtime pin: `24.17.0` |
+
+See [backend/.env.example](backend/.env.example) and [env.js](backend/src/config/env.js) for configuration names and validation. Global admission counters are process-local and reset on restart. They are not durable billing caps. Research and financial retrieval each cost one financial unit; development/test peer comparison costs four. Admitted failures, cancellations and cache hits still count.
 
 ---
 
@@ -192,7 +228,7 @@ Request
 }
 ```
 
-A successful response has the qualitative report, `ticker`, `resolution`, `financialData`, `financialMetrics`, `notice` and nullable `externalResearch`. It also includes `supplementaryFinancialData`, `valuationAssessment`, `governanceAssessment` and `ratingAssessment`. The last reports `INSUFFICIENT_EVIDENCE` with structured reasons and coverage. Both legacy fields, `recommendation` and `confidence`, are null. Current frontend validation requires an update before it can display these reports. See the [frontend requirements](backend/docs/frontend-resolution-requirements.md).
+A successful response has the qualitative report, `ticker`, `resolution`, `financialData`, `financialMetrics`, `notice` and nullable `externalResearch`. It also includes `supplementaryFinancialData`, `valuationAssessment`, `governanceAssessment` and `ratingAssessment`. The last reports `INSUFFICIENT_EVIDENCE` with structured reasons and coverage. Both legacy fields, `recommendation` and `confidence`, are null. The released frontend supports nullable ratings and displays Unrated with evidence limitations. Financial, external-evidence and valuation coverage remain separate from investment confidence.
 
 Known unsupported international issuers can return `422 UNSUPPORTED_MARKET`. Unverified searches may return `404 COMPANY_NOT_FOUND`. Research can succeed with an identity-verified `INCOMPLETE` snapshot when observations are missing and the financial integrity checks pass.
 
@@ -200,29 +236,6 @@ Known unsupported international issuers can return `422 UNSUPPORTED_MARKET`. Unv
 
 Resolves Indian equity names by IndianAPI discovery and verifies the issuer and listing using `/stock`. Explicit NSE symbols can use direct stock lookup; BSE identifiers currently rely on discovery, whose coverage is not guaranteed. Unverified searches may return `404 COMPANY_NOT_FOUND`; recognized unsupported international issuers may return `422 UNSUPPORTED_MARKET`. Ambiguous results require an explicit listing selection.
 
-```json
-{
-  "status": "OK",
-  "resolution": {
-    "providerVerified": true,
-    "verificationStatus": "PROVIDER_VERIFIED"
-  },
-  "data": {
-    "company": { "name": "Reliance Industries", "ticker": "RELIANCE.NS", "exchange": "NSE", "currency": "INR" },
-    "market": { "price": 100, "marketCap": null },
-    "financials": {
-      "revenue": 0,
-      "netIncome": 0,
-      "eps": 0,
-      "totalAssets": 0,
-      "totalLiabilities": 0,
-      "cashAndEquivalents": null
-    },
-    "periods": { "fiscalDate": "...", "periodType": "Annual" },
-    "metadata": { "source": "IndianAPI", "retrievedAt": "..." }
-  }
-}
-```
 
 This endpoint requires core financial completeness. It can return a verified `PARTIAL` snapshot when optional information or reporting metadata is absent. Core completeness failures return `502 FINANCIAL_DATA_INCOMPLETE` with safe missing-field details when available. Missing values are `null`, never fabricated zeros. Provider-verified snapshots are cached in process, isolated by provider configuration and exchange-qualified ticker; identity associations bind to the exact cache generation. Research context has a separate bounded freshness-aware cache. Neither cache is shared across processes.
 
@@ -252,17 +265,44 @@ Live smoke tests are separate, consume provider quota, and require explicit auth
 
 ---
 
+## Offline verification
+
+From the repository root:
+
+```bash
+npm --prefix backend test
+
+(
+  cd frontend &&
+  SKIP_LIVE_TESTS=1 \
+  NODE_OPTIONS="--require=$PWD/../backend/tests/offline-bootstrap.cjs" \
+  node --test tests/*.test.js
+)
+
+npm --prefix frontend run lint
+npm --prefix frontend run build
+```
+
+Recorded release evidence (December 2026): 905 backend tests, 99 frontend tests, lint/build success and 345 final offline responsive browser assertions across five viewport sizes. Four dependency audits reported zero vulnerabilities at the time of remediation. These are historical results, not automatically refreshed guarantees.
+
+Responsive checks used synthetic reports in Chromium at 320, 390, 430, 768 and 1440 CSS-pixel widths. Final production landing verification used Chrome at 1363 × 936. Physical mobile devices, Safari/Firefox and broad financial ground-truth coverage remain unverified. Generated evidence under `artifacts/` is intentionally excluded from Git and should be backed up separately.
+
+
 # Deployment
 
-Frontend
+Both applications are deployed independently on Render and communicate through HTTPS REST APIs.
 
-Render Static Site
+| Setting | Backend web service | Frontend static site |
+|---|---|---|
+| Root directory | `backend` | `frontend` |
+| Build command | `npm ci --omit=dev` | `npm ci --include=dev && npm run build` |
+| Start command | `npm start` | Not applicable |
+| Publish directory | Not applicable | `dist` |
+| Node.js | `24.17.0` | `24.17.0` |
 
-Backend
+Set `NODE_ENV=production` explicitly on the backend. An absent environment defaults to development and enables the development peer route. Set frontend `VITE_API_URL` to the current backend URL above and configure backend `CORS_ORIGIN` for the exact frontend origin. CORS is not authentication.
 
-Render Web Service
-
-Both applications are deployed independently and communicate through REST APIs.
+Store provider credentials only in backend environment settings. Frontend variables are embedded during build. Confirm the source commit and deployment logs after each release; a successful build alone does not establish provider availability.
 
 ---
 
@@ -297,20 +337,24 @@ Tools used:
 - Groq API Documentation
 - LangGraph Documentation
 
-All architecture decisions, implementation, debugging, deployment, and testing were performed by me.
+Project ownership and implementation direction: Seeram Venkata Durga Ganesh. ChatGPT/Codex assisted with architecture review, implementation, debugging, testing and documentation.
 
 ---
 
-# What I Would Improve With More Time
+# Remaining Work
 
 - Historical V0 note: originally prototyped with FMP before migrating to IndianAPI-only V1.
 - Present the existing manual peer comparison in the frontend.
-- Add charts and financial visualizations.
+- Expand financial coverage only when compatible source metadata supports the calculations.
 - Store previous analyses in a database.
 - Add user authentication.
 - Containerize the application using Docker.
 - Explore durable, cross-process caching if required.
 - Stream AI responses for improved user experience.
+- Evaluate durable global admission and monitoring before broader traffic.
+- Verify physical mobile devices, Safari/Firefox and sustained production reliability.
+- Implement defensible valuation methods and benchmarks before introducing directional or five-level ratings.
+- Provision and validate Cloudflare D1 accounting separately before considering correction fallback activation.
 
 ---
 
@@ -322,9 +366,9 @@ GitHub: https://github.com/DurgaGanesh05
 
 ---
 
-# License
+# Usage
 
-This project is provided for educational purposes as part of an AI engineering assignment.
+This project is provided for educational research. Provider observations may be delayed or incomplete, and generated narratives can contain errors. Review the source evidence and limitations.
 
 ## Optional Cloudflare correction accounting (disabled)
 
